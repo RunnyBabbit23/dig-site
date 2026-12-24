@@ -1,0 +1,14 @@
+{
+  "name": "dig-site",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/sim.test.mjs & a=$!; node test/jobs.test.mjs gas & b=$!; node test/jobs.test.mjs pit & c=$!; node test/jobs.test.mjs fill & d=$!; wait $a && wait $b && wait $c && wait $d"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.188.0"
+  }
+}
