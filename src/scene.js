@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { N, S, HALF, baseHeight, ROAD_Z, RAIL_Z, WATER, GEO, BED, clamp } from './sim.js';
+import { N, S, HALF, baseHeight, ROAD_Z, RAIL_Z, WATER, GEO, DOZ, BED, clamp } from './sim.js';
 import { makeNoise, partMaterial, rnd, U, TIMES, Sky, Post } from './look.js';
 export { TIMES };
 
@@ -163,7 +163,29 @@ class Ground {
 }
 
 // ---------------------------------------------------------------- machines
-const TRK = { L: 3.5, r: 0.44, n: 38 };
+const TRK = { L: 3.5, r: 0.44, n: 38, z: 1.17 }, DTRK = { L: 2.7, r: 0.5, n: 32, z: 1.0 };
+const shoes = (n, bar = 0.045) => {
+  const k = new Kit().box(-0.118, 0.118, -0.025, 0.015, -0.31, 0.31, [0x4a4845, 0.5, 0.75]).box(-0.105, -0.075, 0.01, bar + 0.01, -0.31, 0.31, WORN).box(0.03, 0.055, 0.01, bar, -0.31, 0.31, WORN).box(-0.1, 0.1, -0.075, -0.02, -0.1, 0.1, DARK);
+  const m = new THREE.InstancedMesh(mergeGeometries(k.g), partMaterial(1), n * 2); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; return m;
+};
+// Run the shoes round both tracks. Left side is -Z.
+function belts(pads, T, ex, o) {
+  const { L, r, n, z } = T, per = 2 * L + 2 * Math.PI * r;
+  for (let s = 0; s < 2; s++) for (let i = 0; i < n; i++) {
+    let d = ((i * per / n + (s ? ex.distR : ex.distL)) % per + per) % per, x, y, a;
+    if (d < L) { x = -L / 2 + d; y = 2 * r; a = 0; }
+    else if ((d -= L) < Math.PI * r) { a = -d / r; x = L / 2 + r * Math.sin(-a); y = r + r * Math.cos(a); }
+    else if ((d -= Math.PI * r) < L) { x = L / 2 - d; y = 0; a = Math.PI; }
+    else { d -= L; a = Math.PI - d / r; x = -L / 2 - r * Math.sin(d / r); y = r - r * Math.cos(d / r); }
+    o.position.set(x, y + 0.05, s ? z : -z); o.rotation.z = a; o.updateMatrix(); pads.setMatrixAt(s * n + i, o.matrix);
+  }
+  pads.instanceMatrix.needsUpdate = true;
+}
+function operator(seat, mat) {
+  new Kit(0.05).box(0.12, 0.66, 1.72, 1.9, -1.1, -0.7, BLACK).box(0.06, 0.2, 1.86, 2.5, -1.1, -0.7, BLACK).box(0.22, 0.48, 1.9, 2.42, -1.08, -0.72, HIVIS, 0.1).box(0.3, 0.8, 1.88, 2.02, -1.05, -0.94, [0x26354a, 0.9, 0], 0.05).box(0.3, 0.8, 1.88, 2.02, -0.86, -0.75, [0x26354a, 0.9, 0], 0.05)
+    .hose([[0.38, 2.32, -1.1], [0.55, 2.08, -1.17], [0.84, 2.0, -1.14]], 0.055, HIVIS).hose([[0.38, 2.32, -0.7], [0.55, 2.08, -0.64], [0.84, 2.0, -0.68]], 0.055, HIVIS)
+    .geo(new THREE.SphereGeometry(0.125, 16, 12), [0xb07a58, 0.7, 0], 0.4, 2.56, -0.9).geo(new THREE.SphereGeometry(0.16, 18, 10, 0, 7, 0, 1.65), [0xf5f3ea, 0.35, 0], 0.39, 2.6, -0.9).geo(new THREE.CylinderGeometry(0.19, 0.19, 0.015, 18), [0xf5f3ea, 0.35, 0], 0.43, 2.6, -0.9).mesh(seat, mat);
+}
 class Digger {
   constructor(scene, soilMat) {
     this.root = new THREE.Group(); this.root.matrixAutoUpdate = false; scene.add(this.root);
@@ -179,10 +201,9 @@ class Digger {
       k.box(-0.45, 0.45, 0.72, 0.78, z - 0.22 + s * 0.2, z + 0.22 + s * 0.2, BLACK);
     }
     k.mesh(this.root, this.mat);
-    const shoe = new Kit().box(-0.118, 0.118, -0.025, 0.015, -0.31, 0.31, [0x4a4845, 0.5, 0.75]).box(-0.105, -0.075, 0.01, 0.055, -0.31, 0.31, WORN).box(0.03, 0.055, 0.01, 0.045, -0.31, 0.31, WORN).box(-0.1, 0.1, -0.075, -0.02, -0.1, 0.1, DARK);
-    this.pads = new THREE.InstancedMesh(mergeGeometries(shoe.g), partMaterial(1), TRK.n * 2);
-    this.pads.castShadow = this.pads.receiveShadow = true; this.pads.frustumCulled = false; this.root.add(this.pads);
+    this.pads = shoes(TRK.n); this.root.add(this.pads);
 
+    this.eye = [0.42, 2.56, -0.96]; this.pipe = [-1.5, 3.2, 0.72];
     const house = this.house = new THREE.Group(); this.root.add(house);
     const b = new Kit(R);
     b.box(-2.1, 1.5, 1.17, 1.38, -1.3, 1.3, DARK);
@@ -219,9 +240,7 @@ class Digger {
     this.scr = document.createElement('canvas'); this.scr.width = 256; this.scr.height = 176; this.scrT = new THREE.CanvasTexture(this.scr); this.scrT.colorSpace = THREE.SRGBColorSpace;
     const sm = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.172), new THREE.MeshBasicMaterial({ map: this.scrT })); sm.position.set(1.273, 2.02, -0.69); sm.rotation.y = -Math.PI / 2; house.add(sm); this.scrN = 0;
     const seat = this.seat = new THREE.Group(); house.add(seat);
-    new Kit(0.05).box(0.12, 0.66, 1.72, 1.9, -1.1, -0.7, BLACK).box(0.06, 0.2, 1.86, 2.5, -1.1, -0.7, BLACK).box(0.22, 0.48, 1.9, 2.42, -1.08, -0.72, HIVIS, 0.1).box(0.3, 0.8, 1.88, 2.02, -1.05, -0.94, [0x26354a, 0.9, 0], 0.05).box(0.3, 0.8, 1.88, 2.02, -0.86, -0.75, [0x26354a, 0.9, 0], 0.05)
-      .hose([[0.38, 2.32, -1.1], [0.55, 2.08, -1.17], [0.84, 2.0, -1.14]], 0.055, HIVIS).hose([[0.38, 2.32, -0.7], [0.55, 2.08, -0.64], [0.84, 2.0, -0.68]], 0.055, HIVIS)
-      .geo(new THREE.SphereGeometry(0.125, 16, 12), [0xb07a58, 0.7, 0], 0.4, 2.56, -0.9).geo(new THREE.SphereGeometry(0.16, 18, 10, 0, 7, 0, 1.65), [0xf5f3ea, 0.35, 0], 0.39, 2.6, -0.9).geo(new THREE.CylinderGeometry(0.19, 0.19, 0.015, 18), [0xf5f3ea, 0.35, 0], 0.43, 2.6, -0.9).mesh(seat, this.clean);
+    operator(seat, this.clean);
     this.sticks = [-1.14, -0.68].map((z) => {
       const g = new THREE.Group(); g.position.set(0.88, 1.84, z); house.add(g);
       new Kit(0.02).cyl(0.045, 0.06, 'y', RUBBER, 0, 0.03, 0, 12, 0.02).cyl(0.012, 0.2, 'y', STEEL, 0, 0.1, 0, 8).box(-0.024, 0.024, 0.15, 0.27, -0.022, 0.022, BLACK).cyl(0.009, 0.012, 'y', [0xff4010, 0.4, 0, 1], 0, 0.275, 0, 8).mesh(g, this.clean); return g;
@@ -296,19 +315,71 @@ class Digger {
     const fill = ex.load / GEO.cap; this.soil.visible = fill > 0.03;
     this.soil.scale.set(0.3 + 0.24 * fill, 0.12 + 0.3 * fill, 0.4 + 0.16 * fill); this.soil.position.set(0.68, 0.4 - 0.27 * fill, 0);
     if (this.scrN++ % 8 === 0) this.monitor(ex);
-    // tracks
-    const { L, r, n } = TRK, per = 2 * L + 2 * Math.PI * r, o = this.q;
-    for (let s = 0; s < 2; s++) for (let i = 0; i < n; i++) {
-      let d = ((i * per / n + (s ? ex.distR : ex.distL)) % per + per) % per, x, y, a;
-      // left side is -Z
-      if (d < L) { x = -L / 2 + d; y = 2 * r; a = 0; }
-      else if ((d -= L) < Math.PI * r) { a = -d / r; x = L / 2 + r * Math.sin(-a); y = r + r * Math.cos(a); }
-      else if ((d -= Math.PI * r) < L) { x = L / 2 - d; y = 0; a = Math.PI; }
-      else { d -= L; a = Math.PI - d / r; x = -L / 2 - r * Math.sin(d / r); y = r - r * Math.cos(d / r); }
-      o.position.set(x, y + 0.05, s ? 1.17 : -1.17); o.rotation.z = a; o.updateMatrix(); this.pads.setMatrixAt(s * n + i, o.matrix);
-    }
-    this.pads.instanceMatrix.needsUpdate = true;
+    belts(this.pads, TRK, ex, this.q);
     this.sticks[0].rotation.set(inp.lx * 0.3, 0, -inp.ly * 0.3); this.sticks[1].rotation.set(inp.rx * 0.3, 0, -inp.ry * 0.3);
+  }
+}
+
+class Dozer {
+  constructor(scene) {
+    this.root = new THREE.Group(); this.root.matrixAutoUpdate = false; scene.add(this.root);
+    this.house = this.root; this.eye = [-0.4, 2.84, 0]; this.pipe = [0.2, 2.75, 0.46];
+    const mat = partMaterial(0.8), clean = partMaterial(0.35), R = 0.035, k = new Kit(R);
+    // belly, track frames, rollers and sprockets
+    k.box(-1.75, 1.75, 0.45, 1.0, -0.68, 0.68, DARK);
+    for (const s of [-1, 1]) {
+      const z = s * DTRK.z;
+      k.plate([[-1.2, 0.3], [1.2, 0.3], [1.35, 0.5], [1.2, 0.74], [-1.2, 0.74], [-1.35, 0.5]], z - 0.18, z + 0.18, DARK);
+      for (const x of [-1.35, 1.35]) { k.cyl(0.42, 0.24, 'z', DARK, x, 0.53, z, 26).cyl(0.25, 0.36, 'z', PAINT, x, 0.53, z, 22).cyl(0.12, 0.42, 'z', STEEL, x, 0.53, z, 14); for (let i = 0; i < 7; i++) k.cyl(0.028, 0.4, 'z', STEEL, x + 0.18 * Math.cos(i * 0.898), 0.53 + 0.18 * Math.sin(i * 0.898), z, 6); }
+      for (let x = -0.9; x < 1; x += 0.36) k.cyl(0.13, 0.4, 'z', STEEL, x, 0.2, z, 14).cyl(0.06, 0.46, 'z', BLACK, x, 0.2, z, 10);
+      for (const x of [-0.5, 0.5]) k.cyl(0.08, 0.36, 'z', STEEL, x, 0.86, z, 12);
+      k.plate([[-1.75, 1.18], [0.55, 1.18], [0.75, 1.24], [0.55, 1.32], [-1.75, 1.32]], z - 0.36, z + 0.36, PAINT, 0.03).cyl(0.13, 0.12, 'z', STEEL, -0.25, 0.55, s * 1.4, 18); // fenders, push-arm trunnions
+      k.box(-1.6, -0.75, 1.3, 1.78, s * 1.0 - 0.3, s * 1.0 + 0.3, PAINT, 0.07).box(-0.62, -0.3, 0.86, 0.92, s * 1.32 - 0.08, s * 1.32 + 0.08, STEEL, 0);
+    }
+    // hood, grille and exhaust
+    k.plate([[-0.1, 1.0], [1.8, 1.0], [1.86, 1.12], [1.84, 1.46], [1.7, 1.56], [-0.1, 1.98]], -0.6, 0.6, PAINT, 0.05).box(1.82, 1.9, 1.06, 1.46, -0.5, 0.5, DARK, 0.02);
+    for (let y = 1.1; y < 1.42; y += 0.07) k.box(1.89, 1.92, y, y + 0.04, -0.44, 0.44, BLACK, 0);
+    for (const s of [-1, 1]) { for (let x = 0.35; x < 1.5; x += 0.13) k.box(x, x + 0.07, 1.12, 1.42, s * 0.605 - 0.012, s * 0.605 + 0.012, BLACK, 0); k.box(1.6, 1.78, 1.5, 1.64, s * 0.42 - 0.1, s * 0.42 + 0.1, BLACK, 0.02).box(1.775, 1.79, 1.52, 1.62, s * 0.42 - 0.08, s * 0.42 + 0.08, LAMP, 0); }
+    k.cyl(0.08, 0.34, 'y', DARK, 0.2, 2.05, 0.46, 16).cyl(0.045, 0.56, 'y', STEEL, 0.2, 2.45, 0.46, 14).cyl(0.11, 0.22, 'y', BLACK, 0.3, 1.98, -0.42, 18).cyl(0.14, 0.05, 'y', DARK, 0.3, 2.11, -0.42, 18);
+    // cab
+    const [x0, x1, y0, y1, z] = [-1.5, -0.12, 1.32, 3.02, 0.68];
+    k.box(x0, x1, 1.0, y0 + 0.3, -z, z, PAINT, 0.05).box(x0 - 0.12, x1 + 0.16, y1, y1 + 0.12, -z - 0.1, z + 0.1, DARK, 0.05).box(x0 + 0.1, x1 - 0.1, y1 + 0.1, y1 + 0.16, -z + 0.12, z - 0.12, PAINT, 0.03);
+    for (const s of [-1, 1]) for (const [x, w] of [[x0, 0.1], [-0.86, 0.05], [x1 - 0.08, 0.08]]) k.box(x, x + w, y0 + 0.25, y1, s * z - (s > 0 ? 0.07 : 0), s * z + (s > 0 ? 0 : 0.07), BLACK, 0.01);
+    for (const s of [-1, 1]) k.box(x1 + 0.12, x1 + 0.2, y1 - 0.02, y1 + 0.1, s * 0.55 - 0.09, s * 0.55 + 0.09, BLACK, 0.02).box(x1 + 0.195, x1 + 0.21, y1, y1 + 0.08, s * 0.55 - 0.07, s * 0.55 + 0.07, LAMP, 0).box(x0 - 0.13, x0 - 0.1, 1.5, 1.6, s * 0.5 - 0.1, s * 0.5 + 0.1, TAIL, 0)
+      .hose([[-0.7, 1.32, s * 1.28], [-0.7, 1.9, s * 1.3], [-0.3, 1.95, s * 1.3], [0.1, 1.9, s * 1.28], [0.12, 1.32, s * 1.26]], 0.018, PAINT);
+    k.cyl(0.07, 0.14, 'y', [0xff7a00, 0.2, 0, 5], -1.2, y1 + 0.22, 0.4, 14).box(-0.32, -0.16, 1.62, 1.98, -0.5, 0.5, BLACK, 0.03);
+    // tank and ripper at the back
+    k.box(-2.0, -1.5, 1.0, 1.95, -0.72, 0.72, PAINT, 0.08).box(-2.1, -1.9, 0.62, 0.95, -0.85, 0.85, DARK, 0.03);
+    for (const s of [-1, 0, 1]) k.plate([[-2.12, 0.98], [-1.98, 0.98], [-2.0, 0.6], [-2.12, 0.42], [-2.2, 0.4], [-2.14, 0.62]], s * 0.6 - 0.045, s * 0.6 + 0.045, WORN, 0.01);
+    k.mesh(this.root, clean); this.pads = shoes(DTRK.n, 0.075); this.root.add(this.pads);
+    for (const s of [-1, 1]) { const l = label('LC 6', 0.6, 0.24, '#1b1e20'); l.position.set(-1.18, 1.55, s * 1.306); if (s < 0) l.rotation.y = Math.PI; this.root.add(l); }
+    const seat = this.seat = new THREE.Group(); seat.position.set(-1.2, 0, 0.9); this.root.add(seat); operator(seat, clean);
+    this.glass = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 - 0.1, y1 - y0 - 0.32, z * 2 - 0.05), new THREE.MeshStandardMaterial({ color: 0x31424a, roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.3, depthWrite: false, envMapIntensity: 2.2 }));
+    this.glass.position.set((x0 + x1) / 2, (y0 + y1) / 2 + 0.15, 0); this.root.add(this.glass);
+
+    // blade: curved mouldboard with a worn face, cutting edge and end bits. Origin at the cutting edge.
+    const H = DOZ.height, w = DOZ.width / 2, face = [], back = [];
+    for (let i = 0; i <= 8; i++) { const t = i / 8, x = -0.3 * Math.sin(Math.PI * (0.12 + t * 0.8)) + 0.13, y = 0.06 + t * (H - 0.06); face.push([x, y]); back.unshift([x - 0.09, y]); }
+    this.blade = new THREE.Group(); this.root.add(this.blade);
+    const b = new Kit(0.012).plate([...face, ...back], -w, w, PAINT, 0).plate(face.slice(0, 6).concat(face.slice(0, 6).reverse().map(([x, y]) => [x - 0.02, y])).map(([x, y]) => [x + 0.012, y]), -w + 0.05, w - 0.05, WORN, 0);
+    b.plate([[-0.03, 0], [0.04, 0], [0.06, 0.2], [0.02, 0.22]], -w, w, [0xb4b0a7, 0.35, 0.9], 0.006);
+    for (const s of [-1, 1]) b.plate([[-0.1, 0], [0.09, 0], [0.1, 0.3], [0.12, H], [-0.2, H], [-0.26, 0.6]], s * w - 0.025, s * w + 0.025, DARK).box(-0.42, -0.2, 0.2, 0.42, s * 1.42 - 0.1, s * 1.42 + 0.1, DARK).box(-0.34, -0.18, 0.62, 0.82, s * 0.5 - 0.08, s * 0.5 + 0.08, DARK);
+    b.box(-0.36, -0.18, 0.28, 0.5, -w + 0.1, w - 0.1, PAINT, 0.03).box(-0.36, -0.18, 0.8, 0.96, -w + 0.1, w - 0.1, PAINT, 0.03).box(-0.17, 0.03, H - 0.01, H + 0.05, -w, w, DARK, 0.01);
+    b.mesh(this.blade, mat);
+    const unit = (r, c) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 18).rotateZ(-Math.PI / 2).translate(0.5, 0, 0), new THREE.MeshStandardMaterial({ color: c[0], roughness: c[1], metalness: c[2] })); m.castShadow = m.receiveShadow = true; this.root.add(m); return m; };
+    const beam = () => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 0.24, 0.16).translate(0.5, 0, 0), new THREE.MeshStandardMaterial({ color: PAINT[0], roughness: 0.45 })); m.castShadow = m.receiveShadow = true; this.root.add(m); return m; };
+    this.arms = [-1, 1].map((s) => ({ s, arm: beam(), a: unit(0.075, PAINT), b: unit(0.04, CHROME) })); this.q = new THREE.Object3D();
+  }
+  line(m, p, q, z, len) { m.position.set(p[0], p[1], z); m.rotation.z = Math.atan2(q[1] - p[1], q[0] - p[0]); m.scale.x = len || Math.hypot(q[0] - p[0], q[1] - p[1]); }
+  update(d) {
+    this.root.matrix.makeBasis(V(...d.f), V(...d.u), V(...d.r)).setPosition(d.x, d.y, d.z);
+    this.blade.position.set(DOZ.bx, d.lift, 0); this.blade.rotation.x = -d.tilt;
+    for (const { s, arm, a, b } of this.arms) {
+      const up = (z) => d.lift + z * d.tilt;
+      this.line(arm, [-0.25, 0.55], [DOZ.bx - 0.3, up(s * 1.42) + 0.31], s * 1.42);
+      const p = [1.5, 1.42], q = [DOZ.bx - 0.26, up(s * 0.5) + 0.72]; this.line(a, p, q, s * 0.72, 0.62); this.line(b, p, q, s * 0.72);
+    }
+    belts(this.pads, DTRK, d, this.q); this.root.updateMatrixWorld(true);
   }
 }
 
@@ -503,6 +574,7 @@ class Puffs {
   }
 }
 
+const REST = { lx: 0, ly: 0, rx: 0, ry: 0 };
 export class View {
   constructor(canvas) {
     const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -514,7 +586,7 @@ export class View {
     const gm = groundMaterial(), soil = groundMaterial();
     // Loads in the bucket and truck reuse the soil shader with fixed attributes.
     const fix = soil.onBeforeCompile; soil.onBeforeCompile = (q) => { fix(q); q.vertexShader = q.vertexShader.replace('vS=aS; vZ=aZ;', 'vS=vec3(1.,1.,.8); vZ=vec4(0.);').replace('vWP=position;', 'vWP=position+vec3(3.,1.,40.);').replace('attribute vec3 aS; attribute vec4 aZ;', ''); }; soil.customProgramCacheKey = () => 'soil'; gm.customProgramCacheKey = () => 'ground';
-    this.ground = new Ground(s, gm); this.train = scenery(s, gm); this.digger = new Digger(s, soil); this.hauler = new Hauler(s, soil);
+    this.ground = new Ground(s, gm); this.train = scenery(s, gm); this.digger = new Digger(s, soil); this.dozer = new Dozer(s); this.model = this.digger; this.hauler = new Hauler(s, soil);
     const wm = new THREE.MeshStandardMaterial({ color: 0x2a2116, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.86, envMapIntensity: 1.6 });
     wm.onBeforeCompile = (q) => { Object.assign(q.uniforms, U); q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=position.xz;'); q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vW; uniform sampler2D uD; uniform float uT;').replace('#include <normal_fragment_maps>', 'vec2 q=(texture2D(uD,vW*.05+uT*.006).xy+texture2D(uD,vW*.083-uT*.005).xy-1.)*.28; normal=normalize((viewMatrix*vec4(-q.x,1.,-q.y,0.)).xyz);'); };
     this.water = new THREE.Mesh(new THREE.PlaneGeometry(58, 58).rotateX(-Math.PI / 2), wm); this.water.position.y = WATER; this.water.receiveShadow = true; s.add(this.water);
@@ -538,12 +610,20 @@ export class View {
     this.puffs.amb.value.set(t.hor).lerp(new THREE.Color(1, 1, 1), 0.4).multiplyScalar(t.night ? 0.5 : 0.95);
   }
   resize() { const w = innerWidth, h = innerHeight, d = this.ratio; this.r.setPixelRatio(d); this.r.setSize(w, h, false); this.post.size(Math.floor(w * d), Math.floor(h * d)); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
+  // Follow the machine being driven. The working lamps move with it: adding lights would rebuild every shader.
+  setMachine(ex) {
+    const dozer = ex.kind === 'dozer', m = this.model = dozer ? this.dozer : this.digger; this.lastL = ex.distL; this.lastR = ex.distR; this.follow = ex.yaw + ex.swing;
+    const at = dozer ? [[1.95, 2.7, 0.4, 10, -0.6, 0.4], [1.95, 2.7, -0.4, 6, -1, -1.2]] : [[1.75, 3.2, -0.9, 9.5, -0.6, 0.5], [3.15, 0.42, 0.4, 5.6, -4, 0.9]];
+    this.digger.spots.forEach((l, i) => { const p = at[i]; l.position.set(p[0], p[1], p[2]); l.target.position.set(p[3], p[4], p[5]); (dozer ? m.root : i ? m.boom : m.house).add(l, l.target); });
+    for (const o of [this.digger, this.dozer]) o.seat.visible = o === m;
+  }
   setJob(world) {
-    this.job.traverse((o) => o.geometry && o.geometry.dispose()); this.job.clear(); this.puffs.list.length = 0; this.gas = null; this.follow = 0; this.pd.length = 0; this.pn = 0; this.prints.count = 0; this.lastL = this.lastR = 0;
+    this.setMachine(world.ex); this.digger.root.visible = world.machines.includes(world.excavator); this.dozer.root.visible = world.machines.includes(world.bulldozer);
+    this.job.traverse((o) => o.geometry && o.geometry.dispose()); this.job.clear(); this.puffs.list.length = 0; this.gas = null; this.follow = 0; this.pd.length = 0; this.pn = 0; this.prints.count = 0;
     const k = new Kit(), { zones, pipe } = world.job, H = (x, z) => baseHeight(x, z);
     for (const z of zones || []) {
       const c = [[z.x0, z.z0], [z.x1, z.z0], [z.x1, z.z1], [z.x0, z.z1]].map(([x, y]) => [x + Math.sign(x - (z.x0 + z.x1) / 2) * 0.35, y + Math.sign(y - (z.z0 + z.z1) / 2) * 0.35]);
-      c.forEach(([x, y], i) => { k.box(x - 0.025, x + 0.025, -0.5, 0.7, y - 0.025, y + 0.025, 0xb08a58).box(x - 0.027, x + 0.027, 0.58, 0.71, y - 0.027, y + 0.027, HIVIS); const n = c[(i + 1) % 4]; k.box(Math.min(x, n[0]) - 0.004, Math.max(x, n[0]) + 0.004, 0.5, 0.508, Math.min(y, n[1]) - 0.004, Math.max(y, n[1]) + 0.004, HIVIS); });
+      c.forEach(([x, y], i) => { k.box(x - 0.025, x + 0.025, -0.5, 0.7, y - 0.025, y + 0.025, 0xb08a58).box(x - 0.027, x + 0.027, 0.58, 0.71, y - 0.027, y + 0.027, HIVIS); const n = c[(i + 1) % 4]; if (world.job.machine !== 'dozer') k.box(Math.min(x, n[0]) - 0.004, Math.max(x, n[0]) + 0.004, 0.5, 0.508, Math.min(y, n[1]) - 0.004, Math.max(y, n[1]) + 0.004, HIVIS); });
     }
     if (pipe) {
       k.cyl(pipe.r, 18, 'z', [0xe8b80c, 0.4, 0], pipe.x, pipe.y, 0, 24); for (let z = -8; z < 9; z += 2) k.cyl(pipe.r + 0.03, 0.12, 'z', STEEL, pipe.x, pipe.y, z, 24);
@@ -558,7 +638,7 @@ export class View {
   drag(dx, dy) { this.yaw -= dx * 0.005; this.pitch = clamp(this.pitch + dy * 0.004, this.mode === 1 ? -0.3 : 0.02, this.mode === 1 ? 1.1 : 1.45); if (this.mode === 1) this.yaw = clamp(this.yaw, -1.6, 1.6); }
   stamp(ex, t) {
     const o = this.o, put = (side) => {
-      const c = Math.cos(ex.yaw), s = Math.sin(ex.yaw), dir = Math.sign(side < 0 ? ex.distL - this.lastL : ex.distR - this.lastR), a = -dir * 1.7, x = ex.x + c * a + s * side * 1.17, z = ex.z - s * a + c * side * 1.17, y = t.height(x, z), e = 0.2;
+      const c = Math.cos(ex.yaw), s = Math.sin(ex.yaw), dir = Math.sign(side < 0 ? ex.distL - this.lastL : ex.distR - this.lastR), a = -dir * 1.7, x = ex.x + c * a + s * side * ex.gauge, z = ex.z - s * a + c * side * ex.gauge, y = t.height(x, z), e = 0.2;
       o.position.set(x, y + 0.012, z); o.scale.setScalar(1); const n = V(t.height(x - e, z) - t.height(x + e, z), 2 * e, t.height(x, z - e) - t.height(x, z + e)).normalize();
       o.quaternion.setFromUnitVectors(V(0, 1, 0), n).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), ex.yaw)); o.updateMatrix(); const i = this.pn++ % 1200; this.prints.setMatrixAt(i, o.matrix); this.pd[i] = [x, y, z]; this.prints.count = Math.min(this.pn, 1200); this.prints.instanceMatrix.needsUpdate = true;
     };
@@ -567,15 +647,15 @@ export class View {
   }
   render(world, inp, dt) {
     const { ex, t, truck, clods } = world, o = this.o; this.t += dt; U.uT.value = this.t; this.r.info.reset();
-    this.ground.cam = this.cam.position; this.ground.update(t); this.digger.update(ex, inp); this.hauler.update(truck); this.stamp(ex, t);
+    this.ground.cam = this.cam.position; this.ground.update(t); for (const m of world.machines) m === world.excavator ? this.digger.update(m, m === ex ? inp : REST) : this.dozer.update(m); this.hauler.update(truck); this.stamp(ex, t);
     this.train.position.x += 11 * dt; if (this.train.position.x > 480) this.train.position.x = -800;
     for (let i = 0; i < clods.n; i++) { const p = clods.p, q = i * 7; o.position.set(p[q], p[q + 1], p[q + 2]); o.rotation.set(i, i * 2 + this.t * 3, 0); o.scale.setScalar(0.35 + (i * 37 % 10) / 9); o.updateMatrix(); this.clods.setMatrixAt(i, o.matrix); }
     this.clods.count = clods.n; this.clods.instanceMatrix.needsUpdate = true;
     this.leaves.forEach((l, i) => { l[0] += dt * (0.7 + 0.4 * Math.sin(this.t + l[3])); l[1] -= dt * (0.45 + 0.25 * Math.sin(this.t * 2.3 + l[3])); l[2] += dt * 0.4 * Math.cos(this.t * 1.3 + l[3]); if (l[1] < 0) { l[1] = 6 + Math.random() * 4; l[0] = ex.x + (Math.random() - 0.6) * 44; l[2] = ex.z + (Math.random() - 0.5) * 44; } o.position.set(l[0], l[1], l[2]); o.scale.setScalar(clamp(this.cam.position.distanceTo(o.position) / 7 - 0.3, 0, 1)); o.rotation.set(this.t * 2 + l[3], this.t * 1.4 + i, 0); o.updateMatrix(); this.leafMesh.setMatrixAt(i, o.matrix); }); this.leafMesh.instanceMatrix.needsUpdate = true;
     for (const f of this.found) if (f.f.found && f.m.visible) { f.t += dt; f.m.position.y = f.f.y + Math.min(2.6, f.t * 1.6); f.m.rotation.set(0, f.t * 2.4, 0); f.m.scale.setScalar(Math.min(1.8, 1 + f.t) * clamp((5 - f.t) * 2, 0.001, 1)); if (f.t > 5) f.m.visible = false; }
     if (dt > 0) {
-      const H = this.digger.house.matrixWorld;
-      if (Math.random() < dt * (14 + 40 * ex.effort)) { const e = V(-1.5, 3.2, 0.72).applyMatrix4(H); this.puff(e.x, e.y, e.z, 0x3c3a38, 0.12 + 0.12 * ex.effort, 1.5 + ex.effort, 1.1, 0.12 + 0.35 * ex.effort); }
+      const H = this.model.house.matrixWorld;
+      if (Math.random() < dt * (14 + 40 * ex.effort)) { const e = V(...this.model.pipe).applyMatrix4(H); this.puff(e.x, e.y, e.z, 0x3c3a38, 0.12 + 0.12 * ex.effort, 1.5 + ex.effort, 1.1, 0.12 + 0.35 * ex.effort); }
       if (Math.abs(ex.v.left) + Math.abs(ex.v.right) > 0.6 && Math.random() < dt * 14) { const s = Math.random() < 0.5 ? -1.2 : 1.2, c = Math.cos(ex.yaw), n = Math.sin(ex.yaw); this.puff(ex.x - c * 1.9 + n * s, ex.y + 0.2, ex.z + n * 1.9 + c * s, 0xa8906c, 0.4, 0.3, 1.6, 0.2); }
       if (truck && truck.v > 2 && Math.abs(truck.x) < 60 && Math.random() < dt * 22) this.puff(truck.x - 3, 0.4, truck.z + (Math.random() - 0.5) * 2, 0xb8a88c, 0.7, 0.4, 2, 0.26);
       if (this.gas) for (let i = 0; i < 3; i++) this.puff(this.gas.x, this.gas.y, (Math.random() - 0.5) * 0.3, 0xf2f2f2, 0.3, 5 + Math.random() * 3, 1.1, 0.5);
@@ -583,14 +663,14 @@ export class View {
     this.puffs.step(dt);
 
     const cab = this.mode === 1, tip = ex.tip(), gy = Math.max(t.height(tip[0], tip[2]), WATER); this.ring.position.set(tip[0], gy + 0.06, tip[2]);
-    const air = tip[1] - gy; this.ring.visible = this.drop.visible = air > 0.35 && !this.hide; this.ring.material.depthTest = cab; this.drop.scale.y = Math.max(0.01, air); this.drop.position.set(tip[0], gy + air / 2, tip[2]);
+    const air = tip[1] - gy; this.ring.visible = this.drop.visible = air > 0.35 && !this.hide && ex.kind === 'excavator'; this.ring.material.depthTest = cab; this.drop.scale.y = Math.max(0.01, air); this.drop.position.set(tip[0], gy + air / 2, tip[2]);
     const face = ex.yaw + ex.swing, sx = ex.x + Math.cos(face) * 3, sz = ex.z - Math.sin(face) * 3; this.sun.target.position.set(sx, 0, sz); this.sun.position.copy(this.sunDir).multiplyScalar(60).add(this.sun.target.position);
 
     // camera
-    this.shake *= Math.exp(-dt * 6); this.digger.seat.visible = this.digger.glass.visible = !cab;
+    this.shake *= Math.exp(-dt * 6); for (const m of [this.digger, this.dozer]) { m.glass.visible = !(cab && m === this.model); m.seat.visible = m === this.model && !cab; }
     const cam = this.cam; cam.fov = cab ? 70 : 46; cam.updateProjectionMatrix();
     if (cab) {
-      const m = this.digger.house.matrixWorld, eye = V(0.42, 2.56, -0.96), a = this.yaw - 0.05, d = V(Math.cos(a) * Math.cos(this.pitch), -Math.sin(this.pitch), -Math.sin(a) * Math.cos(this.pitch));
+      const m = this.model.house.matrixWorld, eye = V(...this.model.eye), a = this.yaw - (this.model === this.digger ? 0.05 : 0), d = V(Math.cos(a) * Math.cos(this.pitch), -Math.sin(this.pitch), -Math.sin(a) * Math.cos(this.pitch));
       cam.position.copy(eye).applyMatrix4(m); this.look.copy(eye.add(d.multiplyScalar(8))).applyMatrix4(m);
     } else {
       this.follow += (face - this.follow) * (1 - Math.exp(-dt * 2.2));

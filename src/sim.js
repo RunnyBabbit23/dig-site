@@ -129,7 +129,7 @@ export class Truck {
   }
   arrive() { this.g.fill(0); this.load = 0; this.x = -70; this.v = 0; this.phase = 'in'; this.y = 0; this.pitch = 0; }
   send() { if (this.phase === 'wait' && this.load > 0.3) { this.phase = 'out'; return true; } return false; }
-  step(dt, ex) {
+  step(dt, machines) {
     let want = 0;
     if (this.phase === 'in') {
       const d = this.stop - this.x;
@@ -139,8 +139,10 @@ export class Truck {
       want = 11;
       if (this.x > 80) { this.hauled += this.load; this.trips++; this.arrive(); this.x = -85; }
     }
-    const gap = ex.x - this.x; // never run the excavator over
-    if (Math.abs(ex.z - this.z) < 3.4 && gap > 0 && gap < 9) want = 0;
+    for (const m of machines) { // never run a machine over
+      const gap = m.x - this.x, side = m.kind === 'dozer' ? 4.8 : 3.4;
+      if (Math.abs(m.z - this.z) < side && gap > 0 && gap < 9) want = 0;
+    }
     this.v += clamp(want - this.v, -7 * dt, 2.6 * dt);
     this.x += this.v * dt;
     const f = this.t.height(this.x + 2.3, this.z), b = this.t.height(this.x - 2.4, this.z);
@@ -202,29 +204,18 @@ for (let s = 0; s < SHELL.length - 1; s++) for (let i = 0; i < 4; i++) {
 }
 const JOINTS = ['swing', 'boom', 'stick', 'bucket'];
 
-export class Excavator {
-  constructor(terrain) {
-    this.t = terrain;
-    this.v = { swing: 0, boom: 0, stick: 0, bucket: 0, left: 0, right: 0 };
-    this.reset();
-  }
-  reset(x = 0, z = 0, yaw = 0) {
-    Object.assign(this, { x, z, yaw, swing: 0, boom: 38 * D2R, stick: -112 * D2R, bucket: -60 * D2R });
-    for (const k in this.v) this.v[k] = 0;
-    this.load = 0; this.distL = 0; this.distR = 0; this.effort = 0; this.contact = 0; this.lift = 0;
-    this.y = this.t.height(x, z); this.sx = 0; this.sz = 0;
-    this.settle(1);
-  }
+// What the two machines share: sitting on the ground, and the marks their tracks leave.
+class Tracked {
   settle(k) {
     // Least-squares plane under both tracks, eased so the machine rocks rather than snaps.
-    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), g = this.gauge;
     let sum = 0, fs = 0, rs = 0, ff = 0, rr = 0;
-    for (let a = -2; a <= 2; a++) for (const b of [-1.15, 1.15]) {
-      const f = a * 0.9, h = this.t.height(this.x + c * f + s * b, this.z - s * f + c * b);
+    for (let a = -2; a <= 2; a++) for (const b of [-g, g]) {
+      const f = a * this.pitchArm, h = this.t.height(this.x + c * f + s * b, this.z - s * f + c * b);
       sum += h; fs += h * f; rs += h * b; ff += f * f; rr += b * b;
     }
     this.y += (sum / 10 - this.y) * k;
-    this.sx += (fs / ff + this.lift - this.sx) * k;
+    this.sx += (fs / ff + this.lift0 - this.sx) * k;
     this.sz += (rs / rr - this.sz) * k;
     this.basis(this);
   }
@@ -238,6 +229,36 @@ export class Excavator {
     this.f = f; this.r = r;
     this.u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
   }
+  wear(dt) {
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), g = this.gauge;
+    for (const a of [-1.8, 0, 1.8]) for (const b of [-g - 0.15, -g + 0.05, -g + 0.25, g - 0.25, g - 0.05, g + 0.15]) {
+      const i = this.t.index(this.x + c * a + s * b, this.z - s * a + c * b);
+      if (this.t.worn[i] < 0.7) { this.t.worn[i] = Math.min(0.7, this.t.worn[i] + dt * 0.8); this.t.touch(i, false); }
+    }
+  }
+  // Too near the other machine, and getting nearer?
+  crowds(other, x, z) {
+    if (!other) return false;
+    const d = Math.hypot(x - other.x, z - other.z);
+    return d < 5.6 && d < Math.hypot(this.x - other.x, this.z - other.z);
+  }
+}
+
+export class Excavator extends Tracked {
+  constructor(terrain) {
+    super(); this.kind = 'excavator'; this.gauge = 1.15; this.pitchArm = 0.9;
+    this.t = terrain;
+    this.v = { swing: 0, boom: 0, stick: 0, bucket: 0, left: 0, right: 0 };
+    this.reset();
+  }
+  reset(x = 0, z = 0, yaw = 0) {
+    Object.assign(this, { x, z, yaw, swing: 0, boom: 38 * D2R, stick: -112 * D2R, bucket: -60 * D2R });
+    for (const k in this.v) this.v[k] = 0;
+    this.load = 0; this.distL = 0; this.distR = 0; this.effort = 0; this.contact = 0; this.lift0 = 0;
+    this.y = this.t.height(x, z); this.sx = 0; this.sz = 0;
+    this.settle(1);
+  }
+  flow() { const v = this.v; return Math.min(1, (Math.abs(v.boom) / 0.5 + Math.abs(v.stick) / 0.72 + Math.abs(v.bucket) / 1.2 + Math.abs(v.swing) / 0.85 + (Math.abs(v.left) + Math.abs(v.right)) / 2.7) / 2.2); }
   pose() { return { x: this.x, z: this.z, yaw: this.yaw, swing: this.swing, boom: this.boom, stick: this.stick, bucket: this.bucket }; }
   // Forward kinematics: returns helpers to place house-local points in the world for pose p.
   fk(p) {
@@ -258,7 +279,7 @@ export class Excavator {
   }
   tip(p = this) { const k = this.fk(p), t = k.bkt([GEO.tip, 0]); return k.world(t[0], t[1], 0); }
   // Obstruction measure used to block moves through the truck, own undercarriage, or ground (arm only).
-  pen(p, truck) {
+  pen(p, truck, other) {
     const k = this.fk(p); let sum = 0;
     const own = (q) => {
       const cx = q[0] * Math.cos(p.swing), cz = -q[0] * Math.sin(p.swing);
@@ -268,6 +289,7 @@ export class Excavator {
     for (const s of SHELL) {
       const q = k.bkt(s); sum += own(q);
       if (truck) for (const z of [-0.6, 0, 0.6]) sum += truck.pen(...k.world(q[0], q[1], z));
+      if (other) for (const z of [-0.6, 0, 0.6]) sum += other.pen(...k.world(q[0], q[1], z));
     }
     const mid = [(k.p1[0] + k.p2[0]) / 2, (k.p1[1] + k.p2[1]) / 2];
     const bm = [(GEO.px + k.p1[0]) / 2 - Math.sin(k.a1) * 0.4, (GEO.py + k.p1[1]) / 2 + Math.cos(k.a1) * 0.4];
@@ -292,7 +314,7 @@ export class Excavator {
     for (const [i, y] of cells) { const d = h[i] - y; vol += d; soft += Math.min(d, loose[i]); }
     return { cells, vol: vol * CELL, soft: vol > 0 ? soft / vol : 0 };
   }
-  step(dt, inp, truck) {
+  step(dt, inp, truck, other) {
     const ev = {}, v = this.v, fine = inp.fine ? 0.35 : 1;
     const ease = (k, target, up, down) => {
       const rate = Math.abs(target) > Math.abs(v[k]) && target * v[k] >= 0 ? up : down;
@@ -318,19 +340,20 @@ export class Excavator {
       const gap = (x, z) => !truck ? 9 : Math.hypot(Math.max(0, Math.abs(x - truck.x) - 3.5), Math.max(0, Math.abs(z - truck.z) - 1.25));
       const steep = this.sx * Math.sign(fwd) > 0.62;
       if (gap(nx, nz) < 2.4 && gap(nx, nz) < gap(next.x, next.z)) { v.left = v.right = 0; ev.bump = true; }
+      else if (this.crowds(other, nx, nz)) { v.left = v.right = 0; ev.crowd = true; }
       else if (Math.max(Math.abs(nx), Math.abs(nz)) > HALF - 4 && Math.hypot(nx, nz) > Math.hypot(next.x, next.z)) v.left = v.right = 0;
       else if (steep) v.left = v.right = 0;
       else { next.x = nx; next.z = nz; }
     }
 
     // Hard obstructions: keep whichever joint motions are clear.
-    const pen0 = this.pen(old, truck);
-    if (this.pen(next, truck) > pen0 + 1e-5) {
-      const ok = { ...old, x: next.x, z: next.z, yaw: next.yaw }; let pen = this.pen(ok, truck);
+    const pen0 = this.pen(old, truck, other);
+    if (this.pen(next, truck, other) > pen0 + 1e-5) {
+      const ok = { ...old, x: next.x, z: next.z, yaw: next.yaw }; let pen = this.pen(ok, truck, other);
       if (pen > pen0 + 1e-5) { ok.x = old.x; ok.z = old.z; ok.yaw = old.yaw; pen = pen0; v.left = v.right = 0; }
       for (const j of JOINTS) {
         const keep = ok[j]; ok[j] = next[j];
-        const p = this.pen(ok, truck);
+        const p = this.pen(ok, truck, other);
         if (p > pen + 1e-5) { ok[j] = keep; if (Math.abs(v[j]) > 0.25) ev.clank = true; v[j] *= 0.2; } else pen = p;
       }
       Object.assign(next, ok);
@@ -373,18 +396,127 @@ export class Excavator {
     this.contact = Math.max(0, this.contact - dt);
     this.effort += (effort - this.effort) * Math.min(1, dt * 10);
     // Pressing down hard lifts the front of the machine a touch.
-    this.lift += ((effort > 0.9 && inp.boom < 0 ? 0.045 : 0) - this.lift) * Math.min(1, dt * 4);
+    this.lift0 += ((effort > 0.9 && inp.boom < 0 ? 0.045 : 0) - this.lift0) * Math.min(1, dt * 4);
 
     const dl = (next.x - old.x) * Math.cos(next.yaw) - (next.z - old.z) * Math.sin(next.yaw), dy = next.yaw - old.yaw;
     this.distL += dl - dy * 1.15; this.distR += dl + dy * 1.15;
     Object.assign(this, next);
-    if (Math.abs(dl) + Math.abs(dy) > 1e-6) {
-      const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
-      for (const a of [-1.8, 0, 1.8]) for (const b of [-1.3, -1.1, -0.9, 0.9, 1.1, 1.3]) {
-        const i = this.t.index(this.x + c * a + s * b, this.z - s * a + c * b);
-        if (this.t.worn[i] < 0.7) { this.t.worn[i] = Math.min(0.7, this.t.worn[i] + dt * 0.8); this.t.touch(i, false); }
-      }
+    if (Math.abs(dl) + Math.abs(dy) > 1e-6) this.wear(dt);
+    this.settle(Math.min(1, dt * 7));
+    return ev;
+  }
+}
+
+// ---------------------------------------------------------------- bulldozer
+// The blade works directly on the terrain. Soil in its way is cut to the cutting edge and set down just
+// ahead, so the heap, the spill round the blade's ends and the windrows all come from the slumping above.
+export const DOZ = { bx: 2.75, width: 3.4, height: 1.15, lift: [-0.5, 1.0], tilt: [-0.17, 0.17], cap: 4 };
+const DSPEED = { fwd: 2.1, back: 2.5, lift: 0.55, tilt: 0.22 };
+export class Bulldozer extends Tracked {
+  constructor(terrain) {
+    super(); this.kind = 'dozer'; this.gauge = 1.0; this.pitchArm = 0.7; this.t = terrain;
+    this.v = { left: 0, right: 0, lift: 0, tilt: 0 }; this.swing = 0; this.col = new Float32Array(18);
+    this.reset();
+  }
+  reset(x = 0, z = 0, yaw = 0) {
+    Object.assign(this, { x, z, yaw, lift: 0.35, tilt: 0, hold: null, load: 0, peak: 0, distL: 0, distR: 0, effort: 0, lift0: 0, sx: 0, sz: 0, way: 1 });
+    for (const k in this.v) this.v[k] = 0;
+    this.y = this.t.height(x, z); this.settle(1);
+  }
+  flow() { const v = this.v; return Math.min(1, (Math.abs(v.lift) / 0.55 + Math.abs(v.tilt) / 0.22) * 0.35 + (Math.abs(v.left) + Math.abs(v.right)) / 5); }
+  tip() { const { f, u } = this; return [0, 1, 2].map((i) => [this.x, this.y, this.z][i] + f[i] * DOZ.bx + u[i] * this.lift); }
+  // Blade height that sits at world height y.
+  liftFor(y) { return (y - this.y - this.f[1] * DOZ.bx) / this.u[1]; }
+  // Auto grade: keep the cutting edge level at the height it has now.
+  toggleHold() { this.hold = this.hold === null ? this.tip()[1] : null; return this.hold !== null; }
+  pen(x, y, z) {
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), dx = x - this.x, dz = z - this.z, a = c * dx - s * dz, b = s * dx + c * dz;
+    return Math.max(0, Math.min(a + 2.3, 3.1 - a, 1.7 - Math.abs(b), y - this.y + 0.2, 2.9 - (y - this.y)));
+  }
+  // Soil standing above the cutting edge, in a strip along the blade.
+  strip(p) {
+    const c = Math.cos(p.yaw), s = Math.sin(p.yaw), { h, loose } = this.t, { f, u, r } = this;
+    const y0 = this.y + f[1] * DOZ.bx + u[1] * p.lift, roll = r[1] + p.tilt, half = DOZ.width / 2;
+    const bx = p.x + c * DOZ.bx, bz = p.z - s * DOZ.bx, cells = [], R = half + 0.4;
+    const i0 = Math.max(1, Math.ceil((bx - R + HALF) / S)), i1 = Math.min(N - 2, Math.floor((bx + R + HALF) / S));
+    const j0 = Math.max(1, Math.ceil((bz - R + HALF) / S)), j1 = Math.min(N - 2, Math.floor((bz + R + HALF) / S));
+    let hard = 0;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const dx = i * S - HALF - bx, dz = j * S - HALF - bz, a = c * dx - s * dz, b = s * dx + c * dz;
+      if (Math.abs(a) > 0.22 || Math.abs(b) > half) continue;
+      const k = j * N + i, d = h[k] - (y0 + b * roll);
+      if (d > 0) { cells.push(k, d, b); hard += Math.max(0, d - loose[k]); }
     }
+    return { cells, hard: hard * CELL, bx, bz, c, s, y0, roll };
+  }
+  // Loose soil heaped ahead of the blade: what the machine is pushing.
+  heap(q) {
+    let v = 0;
+    for (let a = 0.3; a < 2.4; a += S) for (let b = -1.6; b <= 1.61; b += S) {
+      const k = this.t.index(q.bx + q.c * a + q.s * b, q.bz - q.s * a + q.c * b);
+      v += clamp(this.t.h[k] - (q.y0 + b * q.roll), 0, this.t.loose[k]);
+    }
+    return v * CELL;
+  }
+  step(dt, inp, truck, other) {
+    const ev = {}, v = this.v;
+    const ease = (k, target, up, down) => { const rate = Math.abs(target) > Math.abs(v[k]) && target * v[k] >= 0 ? up : down; v[k] += clamp(target - v[k], -rate * dt, rate * dt); };
+    const drag = 1 / (1 + 1.1 * (this.load / DOZ.cap) ** 2), pace = (x = 0) => x * (x > 0 ? DSPEED.fwd * drag : DSPEED.back);
+    ease('left', pace(inp.left), 2.2, 4.5); ease('right', pace(inp.right), 2.2, 4.5);
+    ease('lift', (inp.lift || 0) * DSPEED.lift, 3, 5); ease('tilt', (inp.tilt || 0) * DSPEED.tilt, 1.5, 3);
+
+    const old = { x: this.x, z: this.z, yaw: this.yaw, lift: this.lift, tilt: this.tilt }, next = { ...old };
+    if (this.hold !== null) {
+      this.hold += v.lift * dt;
+      const want = this.liftFor(this.hold); // stop the set height running away from what the blade can reach
+      this.hold += (clamp(want, DOZ.lift[0], DOZ.lift[1]) - want) * this.u[1];
+      next.lift += clamp(this.liftFor(this.hold) - next.lift, -1.6 * dt, 1.6 * dt);
+      next.tilt += clamp(-this.r[1] - next.tilt, -0.6 * dt, 0.6 * dt); v.tilt = 0;
+    } else { next.lift += v.lift * dt; next.tilt += v.tilt * dt; }
+    for (const j of ['lift', 'tilt']) { const c = clamp(next[j], ...DOZ[j]); if (c !== next[j]) { next[j] = c; v[j] = 0; } }
+
+    const fwd = (v.left + v.right) / 2, turn = (v.right - v.left) / (2 * this.gauge);
+    if (fwd || turn) {
+      next.yaw += turn * dt;
+      const c = Math.cos(next.yaw), s = Math.sin(next.yaw), nx = next.x + c * fwd * dt, nz = next.z - s * fwd * dt;
+      // Clearance from the truck at the middle, the blade's ends and the back corners.
+      const gap = (p) => { let g = 9; if (truck) for (const [a, b] of [[0, 0], [3, -1.7], [3, 0], [3, 1.7], [-2.2, -1.2], [-2.2, 1.2]]) {
+        const C = Math.cos(p.yaw), D = Math.sin(p.yaw), x = p.x + C * a + D * b, z = p.z - D * a + C * b;
+        g = Math.min(g, Math.hypot(Math.max(0, Math.abs(x - truck.x) - 3.6), Math.max(0, Math.abs(z - truck.z) - 1.35)));
+      } return g; };
+      const to = { x: nx, z: nz, yaw: next.yaw }, near = gap(to);
+      if (near < 0.4 && near <= gap(old)) { v.left = v.right = 0; next.yaw = old.yaw; ev.bump = true; }
+      else if (this.crowds(other, nx, nz)) { v.left = v.right = 0; next.yaw = old.yaw; ev.crowd = true; }
+      else if (Math.max(Math.abs(nx), Math.abs(nz)) > HALF - 5 && Math.hypot(nx, nz) > Math.hypot(old.x, old.z)) v.left = v.right = 0;
+      else if (this.sx * Math.sign(fwd) > 0.6) v.left = v.right = 0;
+      else { next.x = nx; next.z = nz; }
+    }
+    if (Math.abs(fwd) > 0.05) this.way = Math.sign(fwd);
+
+    // Undug ground resists the cutting edge: past what the engine can shear, the machine slows and the tracks slip.
+    const q0 = 0.55 * dt; let q = this.strip(next), strain = q.hard / q0;
+    if (strain > 1) { const k = Math.max(0.03, 1 / strain); for (const j in next) next[j] = old[j] + (next[j] - old[j]) * k; q = this.strip(next); }
+    const col = this.col.fill(0), n = q.cells; let got = 0;
+    for (let i = 0; i < n.length; i += 3) { this.t.cut(n[i], n[i + 1]); got += n[i + 1]; col[Math.round((n[i + 2] + 1.7) / S)] += n[i + 1] * CELL; }
+    if (got > 0) for (let i = 0; i < 18; i++) {
+      if (!col[i]) continue;
+      // Set it down against the blade, or further out once the heap there tops the blade.
+      const b = i * S - 1.7, top = q.y0 + b * q.roll + DOZ.height; let a = 0.55;
+      const at = () => [q.bx + this.way * q.c * a + q.s * b, q.bz - this.way * q.s * a + q.c * b];
+      while (a < 2.2 && this.t.height(...at()) > top) a += S;
+      this.t.add(...at(), col[i], 0.15);
+    }
+    const moved = Math.hypot(next.x - old.x, next.z - old.z) + Math.abs(next.yaw - old.yaw);
+    if (got > 0 && moved > 1e-5) { ev.dug = got * CELL; ev.took = 0; }
+    // Count each heap once, when it's left behind.
+    this.load = this.heap(q); this.peak = Math.max(this.peak, this.load);
+    if (this.load < this.peak * 0.4 && this.peak > 0.2) { ev.took = this.peak; this.peak = this.load; }
+    const effort = Math.abs(fwd) + Math.abs(turn) > 0.05 ? clamp(Math.max(strain, this.load / DOZ.cap), 0, 1) : 0;
+    this.effort += (effort - this.effort) * Math.min(1, dt * 8);
+    // Track travel follows the engine, not the ground, so a stalled push visibly spins them.
+    this.distL += v.left * dt; this.distR += v.right * dt;
+    Object.assign(this, next);
+    if (moved > 1e-6) this.wear(dt);
     this.settle(Math.min(1, dt * 7));
     return ev;
   }
@@ -436,12 +568,22 @@ export const JOBS = [
   { id: 'fill', name: 'Backfill', blurb: 'Fill the old trench and grade it flat.', goal: 'Bring the marked strip level, within 20 cm', par: 600, need: 0.88, grade: true,
     zones: [rect(4.5, 9.5, -1.2, 1.2, 0)],
     tip: 'Drag the spoil banks into the trench, then sweep the bucket flat across the top to level it. Hold Space for fine control.' },
-  { id: 'free', name: 'Open Site', blurb: 'No goals and endless trucks. Just dig.', goal: 'Dig whatever you like', truck: true, free: true,
-    tip: 'Press H to send a truck. Five things are buried around the site. Groundwater sits 2.3 m down.' },
+  { id: 'road', name: 'Road Slide', blurb: 'Push a landslide off the road.', goal: 'Clear the marked road, within 20 cm', par: 240, need: 0.95, grade: true, machine: 'dozer', from: [-14, -7],
+    zones: [rect(-5, 7, -9.4, -4.6, 0)],
+    tip: 'W drives and the arrows work the blade. Lower it to the road, press Space to hold it level, and push the dirt off the sides or out past the far stakes.' },
+  { id: 'pad', name: 'Level Pad', blurb: 'Cut the mounds, fill the dips, leave it flat.', goal: 'Bring the marked pad level, within 20 cm', par: 240, need: 0.93, grade: true, machine: 'dozer', from: [-8, 4],
+    zones: [rect(0, 12, 0, 8, 0)],
+    tip: 'Blue is high, orange is low, green is done. Push each mound into the dip beside it. Press Space to hold the blade at one height, which makes flat ground easy.' },
+  { id: 'pond', name: 'Stock Pond', blurb: 'Cut a pond with sloping ends.', goal: 'Dig the marked pond: 1 m deep in the middle, sloping up at both ends', par: 420, need: 0.86, machine: 'dozer', from: [-11, 0],
+    zones: [rect(-3, 11, -2, 2, (x) => Math.abs(x - 4) / 7 - 1)],
+    tip: 'Take thin cuts: too deep and the tracks spin. Push all the way out of the far end, back up, and go again. Leave Space off here so the blade follows the slope.' },
+  { id: 'free', name: 'Open Site', blurb: 'Both machines, endless trucks and no goals.', goal: 'Dig whatever you like', truck: true, free: true, machine: 'both',
+    tip: 'Tab switches between the excavator and the bulldozer. H sends the truck. Five things are buried around the site. Groundwater sits 2.3 m down.' },
 ];
 
+const PARKED = { swing: 0, boom: 0, stick: 0, bucket: 0, left: 0, right: 0, lift: 0, tilt: 0 };
 export class World {
-  constructor() { this.t = new Terrain(); this.ex = new Excavator(this.t); this.start(JOBS[5]); }
+  constructor() { this.t = new Terrain(); this.excavator = new Excavator(this.t); this.bulldozer = new Bulldozer(this.t); this.start(JOBS.find((j) => j.free)); }
   start(job) {
     const t = this.t; this.job = job; t.reset();
     const pile = (x, z, vol, r) => { for (let i = 0; i < 60; i++) { const a = i * 2.4, q = r * Math.sqrt(i / 60); t.add(x + Math.cos(a) * q, z + Math.sin(a) * q, vol / 60, 0.8); } };
@@ -450,6 +592,11 @@ export class World {
       for (let z = -0.6; z <= 0.61; z += S) for (let x = 5; x <= 9.01; x += S) t.cut(t.index(x, z), 1.0);
       for (const s of [-1, 1]) for (let x = 5; x <= 9; x += 0.25) t.add(x, s * 2.4, 4.8 / 17, 0.7);
     }
+    if (job.id === 'road') { pile(1.5, -8.3, 22, 2.8); pile(-1.5, -6, 9, 2); }
+    if (job.id === 'pad') {
+      pile(3, 2.4, 5, 1.6); pile(8, 6, 5, 1.6);
+      for (const [x0, z0] of [[1.6, 5], [7, 1]]) for (let z = z0; z <= z0 + 2.01; z += S) for (let x = x0; x <= x0 + 3.21; x += S) t.cut(t.index(x, z), 0.5);
+    }
     for (let i = 0; i < 400 && t.active; i++) t.slump();
     t.active = null; t.dirty = [0, 0, N - 1, N - 1];
     // Open Site hides things to dig up, always within reach of a short drive.
@@ -457,34 +604,43 @@ export class World {
       const a = (i + 0.2 + Math.random() * 0.6) / FINDS.length * 4.2 - 2.6, r = 6 + Math.random() * 8, x = Math.cos(a) * r, z = Math.abs(Math.sin(a) * r) * (i % 2 ? 1 : 0.5) + 1;
       return { kind, name, x, z, y: t.orig[t.index(x, z)] - 0.6 - i * 0.3, found: false };
     });
-    this.ex.reset();
+    // The machines on this job. `ex` is the one being driven.
+    const both = job.machine === 'both', dozer = job.machine === 'dozer';
+    this.excavator.reset(); this.bulldozer.reset(...(job.from || [-9, 5]));
+    this.machines = both ? [this.excavator, this.bulldozer] : [dozer ? this.bulldozer : this.excavator];
+    this.ex = this.machines[0];
     this.truck = job.truck ? new Truck(t) : null;
     this.clods = new Clods();
-    Object.assign(this, { time: 0, started: false, state: 'play', progress: 0, over: 0, bumps: 0, moved: 0, acc: 0, tick: 0, evalIn: 0 });
-    this.evaluate();
+    Object.assign(this, { time: 0, started: false, state: 'play', progress: 0, over: 0, bumps: 0, moved: 0, acc: 0, tick: 0, evalIn: 0, base: 0 });
+    this.evaluate(); this.base = job.grade ? Math.min(this.dig, job.need - 0.01) : 0; this.evaluate();
   }
+  // Climb into the other machine, where there is one.
+  swap() { if (this.machines.length < 2) return false; this.ex = this.machines[this.ex === this.machines[0] ? 1 : 0]; return true; }
   // Advance by a frame's worth of time in fixed steps. Returns the events that happened.
   update(frame, inp, onLand) {
     const ev = {}, dt = 1 / 120;
+    if (inp.hold && this.ex.toggleHold) ev.hold = this.ex.toggleHold();
     this.acc = Math.min(this.acc + frame, 0.1);
     while (this.acc >= dt) { this.acc -= dt; this.step(dt, inp, ev, onLand); }
     return ev;
   }
   step(dt, inp, ev, onLand) {
-    const { ex, t, truck, clods } = this;
-    if (!this.started && (inp.swing || inp.boom || inp.stick || inp.bucket || inp.left || inp.right)) this.started = true;
+    const { t, truck, clods, excavator: ex } = this, digs = this.machines.includes(ex);
+    if (!this.started && (inp.swing || inp.boom || inp.stick || inp.bucket || inp.left || inp.right || inp.lift || inp.tilt)) this.started = true;
     if (this.started && this.state === 'play') this.time += dt;
-    const e = ex.step(dt, inp, truck);
-    if (e.dug) { ev.dug = (ev.dug || 0) + e.dug; this.moved += e.took; }
-    if (e.clank) ev.clank = true;
-    if (e.bump) ev.bump = true;
+    for (const m of this.machines) {
+      const e = m.step(dt, m === this.ex ? inp : PARKED, truck, this.machines.find((o) => o !== m));
+      if (e.dug) ev.dug = (ev.dug || 0) + e.dug;
+      if (e.took) this.moved += e.took;
+      for (const k of ['clank', 'bump', 'crowd']) if (e[k]) ev[k] = true;
+    }
     // A bucket only holds what its angle allows; the rest pours out over the teeth.
     const k = ex.fk(ex), up = -Math.cos(k.a3);
     const hold = ex.contact > 0 && up > -0.3 ? GEO.cap : clamp((up + 0.25) / 0.8, 0, 1) * GEO.cap;
-    if (ex.load > hold) { const d = Math.min(ex.load - hold, 1.5 * dt); ex.load -= d; clods.emit(ex, d); ev.pour = true; }
+    if (digs && ex.load > hold) { const d = Math.min(ex.load - hold, 1.5 * dt); ex.load -= d; clods.emit(ex, d); ev.pour = true; }
     clods.step(dt, t, truck, onLand);
     if (truck) {
-      const was = truck.phase; truck.step(dt, ex);
+      const was = truck.phase; truck.step(dt, this.machines);
       if (inp.horn && truck.send()) ev.depart = true;
       if (truck.phase === 'wait' && truck.load >= TRUCK_CAP * 0.97 && !clods.n && !truck.pen(...ex.tip()) && !this.overTruck()) { truck.send(); ev.depart = true; }
       if (was === 'in' && truck.phase === 'wait') ev.arrive = true;
@@ -498,7 +654,7 @@ export class World {
     for (const f of this.finds) if (!f.found && t.height(f.x, f.z) < f.y + 0.12) { f.found = true; ev.find = f; }
     if ((this.evalIn -= dt) <= 0) { this.evalIn = 0.4; this.evaluate(); if (this.state === 'won') { this.state = 'done'; ev.won = true; } }
   }
-  overTruck() { const w = this.ex.tip(); return Math.abs(w[0] - this.truck.x) < 4.5 && Math.abs(w[2] - this.truck.z) < 2; }
+  overTruck() { const w = this.excavator.tip(); return Math.abs(w[0] - this.truck.x) < 4.5 && Math.abs(w[2] - this.truck.z) < 2; }
   evaluate() {
     const { job, t } = this; let dig = 1;
     if (job.zones) {
@@ -515,7 +671,7 @@ export class World {
     this.sent = hauled;
     if (job.free) { this.progress = 0; return; }
     const parts = [];
-    if (job.zones) parts.push(clamp(dig / job.need, 0, 1));
+    if (job.zones) parts.push(clamp((dig - this.base) / (job.need - this.base), 0, 1));
     if (job.trucks) parts.push(clamp((hauled + (this.truck.phase === 'wait' ? this.truck.load / TRUCK_CAP * 0.95 : 0)) / job.trucks, 0, 1));
     this.progress = parts.reduce((a, b) => a + b, 0) / parts.length;
     if (this.state === 'play' && parts.every((p) => p >= 1)) this.state = 'won';
@@ -523,12 +679,12 @@ export class World {
   eachZoneCell(fn) {
     for (const z of this.job.zones || []) {
       const i0 = Math.ceil((z.x0 + 0.05 + HALF) / S), i1 = Math.floor((z.x1 - 0.05 + HALF) / S), j0 = Math.ceil((z.z0 + 0.05 + HALF) / S), j1 = Math.floor((z.z1 - 0.05 + HALF) / S);
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) fn(j * N + i, z.target);
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) fn(j * N + i, typeof z.target === 'function' ? z.target(i * S - HALF, j * S - HALF) : z.target);
     }
   }
   stars() {
     const tidy = this.over < 0.12;
     return 1 + (this.time <= this.job.par * 1.6 ? 1 : 0) + (this.time <= this.job.par && tidy ? 1 : 0);
   }
-  soil() { return this.t.volume() + this.ex.load + this.clods.volume() + (this.truck ? this.truck.load + this.truck.hauled : 0); }
+  soil() { return this.t.volume() + this.excavator.load + this.clods.volume() + (this.truck ? this.truck.load + this.truck.hauled : 0); }
 }

@@ -34,14 +34,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         window.makeFirstResponder(webView)
         guard let out = selfTest else { return }
+        // DIGSITE_JOB=road (or another job id) picks the job; bulldozer jobs get driven for a few seconds.
+        let job = (ProcessInfo.processInfo.environment["DIGSITE_JOB"] ?? "load").filter { $0.isLetter }
         let js = """
-        dig.begin(0);
+        const J = dig.JOBS.findIndex(j => j.id === "\(job)"); dig.begin(J); const push = (n, i) => { for (let k = 0; k < n; k++) dig.world.update(1/60, {left:0,right:0,lift:0,tilt:0,...i}); };
+        if (dig.JOBS[J].machine === 'dozer') { push(90, {left:1,right:1}); push(38, {lift:-1}); push(1, {hold:true}); push(300, {left:1,right:1}); } else {
         for (let i = 0; i < 1300; i++) dig.world.update(1/60, {swing:0,boom:0,stick:0,bucket:0,left:0,right:0});
-        for (let i = 0; i < 150; i++) dig.world.update(1/60, {swing:0,boom:-1,stick:i<70?1:-1,bucket:i>100?-1:0,left:0,right:0});
+        for (let i = 0; i < 150; i++) dig.world.update(1/60, {swing:0,boom:-1,stick:i<70?1:-1,bucket:i>100?-1:0,left:0,right:0}); }
         await new Promise(r => setTimeout(r, 1500));
         const gl = dig.view.r.getContext(); let n = 0; const t = performance.now();
         const fps = await new Promise(r => { const f = () => { n++; performance.now() - t > 3000 ? r(n / 3) : requestAnimationFrame(f); }; requestAnimationFrame(f); });
-        return `fps ${fps.toFixed(0)} ratio ${dig.view.ratio} size ${innerWidth}x${innerHeight} glError ${gl.getError()} bucket ${dig.world.ex.load.toFixed(2)} screen ${document.body.dataset.screen}`;
+        return `fps ${fps.toFixed(0)} ratio ${dig.view.ratio} size ${innerWidth}x${innerHeight} glError ${gl.getError()} load ${dig.world.ex.load.toFixed(2)} screen ${document.body.dataset.screen}`;
         """
         webView.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { result in
             print(result)

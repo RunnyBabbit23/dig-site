@@ -1,20 +1,24 @@
 # Dig Site
 
-An excavator simulator for macOS. The ground is real: dig a hole and it stays
-dug, pile up dirt and it slumps.
+An excavator and bulldozer simulator for macOS. The ground is real: dig a hole
+and it stays dug, pile up dirt and it slumps.
 
 ![A yellow excavator scooping from a dirt pile beside a red dump truck](docs/screenshot.jpg)
+![A yellow bulldozer pushing a landslide off a road](docs/bulldozer.jpg)
 
 ## Jobs
 
-| Job | What you do |
-| --- | --- |
-| First Shift | Load a dump truck from the stockpile |
-| Drain Trench | Cut an 8 m trench to depth |
-| Live Line | Trench past a buried gas main without hitting it |
-| Foundation | Dig a footing and haul the spoil away |
-| Backfill | Fill the old trench and grade it flat |
-| Open Site | No goals and endless trucks, with five things buried to find |
+| Job | Machine | What you do |
+| --- | --- | --- |
+| First Shift | Excavator | Load a dump truck from the stockpile |
+| Drain Trench | Excavator | Cut an 8 m trench to depth |
+| Live Line | Excavator | Trench past a buried gas main without hitting it |
+| Foundation | Excavator | Dig a footing and haul the spoil away |
+| Backfill | Excavator | Fill the old trench and grade it flat |
+| Road Slide | Bulldozer | Push a landslide off the road |
+| Level Pad | Bulldozer | Cut the mounds, fill the dips, leave it flat |
+| Stock Pond | Bulldozer | Cut a pond with sloping ends |
+| Open Site | Both | No goals and endless trucks, with five things buried to find |
 
 Every job but Open Site is timed and scored out of three stars.
 
@@ -33,6 +37,8 @@ To keep it, drag `build/Dig Site.app` into Applications. The game runs offline.
 
 ## Controls
 
+### Excavator
+
 | Keys | Action |
 | --- | --- |
 | `A` / `D` | Swing left / right |
@@ -42,6 +48,24 @@ To keep it, drag `build/Dig Site.app` into Applications. The game runs offline.
 | `Shift` + `WASD` | Drive |
 | `R` / `F`, `T` / `G` | Left and right tracks separately |
 | `Space` | Fine control |
+
+### Bulldozer
+
+| Keys | Action |
+| --- | --- |
+| `W` / `S` | Forward / reverse |
+| `A` / `D` | Turn left / right |
+| `↑` / `↓` | Raise / lower the blade |
+| `←` / `→` | Tilt the blade |
+| `Space` | Hold the blade level at its current height, or let it go |
+
+Take thin cuts. A deep cut or a big heap slows the machine and spins the tracks.
+
+### Either machine
+
+| Keys | Action |
+| --- | --- |
+| `Tab` | Switch machine, on Open Site |
 | `H` | Send the truck |
 | `C`, or `1` to `4` | Camera: chase, cab, overview, side |
 | Mouse | Drag to look around, scroll to zoom |
@@ -50,7 +74,8 @@ To keep it, drag `build/Dig Site.app` into Applications. The game runs offline.
 | `Esc` | Pause |
 
 These are the Easy controls. `X` switches to ISO, the usual excavator pattern,
-or SAE, the backhoe pattern. The game also reads standard controllers, though
+or SAE, the backhoe pattern. In both, the bulldozer's `↑` lowers the blade and
+`↓` raises it. The game also reads standard controllers, though
 that hasn't been tested on real hardware yet.
 
 ## Code
@@ -61,13 +86,14 @@ small Swift window.
     npm test            # physics checks, plus a scripted operator that plays the jobs
     npm run build       # dist/index.html
 
-- `src/sim.js`: soil, excavator, truck, jobs. No graphics, runs in node.
+- `src/sim.js`: soil, excavator, bulldozer, truck, jobs. No graphics, runs in node.
 - `src/scene.js`, `src/look.js`: models, ground shader, sky, post-processing.
 - `src/audio.js`, `src/main.js`, `src/index.html`: sound, input, screens.
 - `test/bot.mjs`: the scripted operator.
 
 In-app check: `DIGSITE_SELFTEST=/tmp/out.png "build/Dig Site.app/Contents/MacOS/DigSite"`
-prints the frame rate, saves a picture and quits.
+prints the frame rate, saves a picture and quits. Add `DIGSITE_JOB=road` to check
+another job.
 
 ## License
 

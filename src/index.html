@@ -13,7 +13,7 @@ body[data-screen=menu] #hud{display:none}
 #tl{left:20px;top:20px;max-width:280px}#tl b{font-size:18px;font-weight:600;display:block}
 #tr{right:20px;top:20px;width:220px}#tr .row{display:flex;justify-content:space-between;align-items:baseline}
 #note{left:50%;top:20px;transform:translateX(-50%);width:max-content;max-width:min(430px,calc(100vw - 580px));font-size:15px}
-#bl{left:20px;bottom:20px;display:flex;gap:22px}#bl>div{width:104px}.below{color:var(--acc)}
+#bl{left:20px;bottom:20px;display:flex;gap:22px}#bl>div{width:104px}.below{color:var(--acc)}#depth-name.on{color:var(--ok);font-weight:600}
 #truck{right:20px;bottom:20px;width:220px}
 #keys{left:50%;bottom:20px;transform:translateX(-50%);display:flex;gap:20px;align-items:center;white-space:nowrap}
 .stick{display:grid;grid-template:auto auto auto/auto 46px auto;gap:3px 8px;align-items:center;font-size:12px;text-align:center}
@@ -29,31 +29,31 @@ body[data-screen=menu] #menu{display:flex;flex-direction:column;justify-content:
 .sheet{background:#151817f2;border-radius:18px;padding:28px 32px;width:min(440px,100%)}
 h1{font-size:68px;font-weight:700;line-height:1;letter-spacing:-.03em}h2{font-size:28px;font-weight:600}
 #menu .top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap}.sub{font-size:17px;margin-top:8px}
-#cards{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}
+#cards{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}.card.wide{grid-column:span 2}
 button{font:inherit;color:var(--txt);background:#2b302e;border:0;border-radius:10px;padding:9px 15px;text-align:left;cursor:pointer}
 button:hover{background:#3b423f}button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.card{display:flex;flex-direction:column;gap:3px;padding:15px 16px;border-radius:14px;background:#151817d9;min-height:158px}.card.on,.card:hover{background:#f6f4ee;color:#1b1e1c}
+.card{display:flex;flex-direction:column;gap:3px;padding:15px 16px;border-radius:14px;background:#151817d9;min-height:142px}.card.on,.card:hover{background:#f6f4ee;color:#1b1e1c}
 .card .num{font-size:14px;opacity:.65}.card .name{font-size:19px;font-weight:600;line-height:1.2}.card .blurb{opacity:.85}.card .rec{margin-top:auto;padding-top:8px;font-variant-numeric:tabular-nums;color:var(--acc);font-weight:600}.card.on .rec,.card:hover .rec{color:#a84a00}
 .btns{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:18px}#menu .btns{margin:0}.go{background:var(--acc);color:#1c1206;font-weight:600}.go:hover{background:#ffa24d}
 #end-stars{font-size:40px;color:var(--acc);letter-spacing:.08em}
-@media(max-width:1150px){#more{display:none}#cards{grid-template-columns:repeat(3,1fr)}.card{min-height:128px}}@media(max-width:960px){.stick span{display:none}#note{top:108px;max-width:80vw}}
+@media(max-width:1150px){#more{display:none}#cards{grid-template-columns:repeat(3,1fr)}.card.wide{grid-column:auto}.card{min-height:108px}}@media(max-width:960px){.stick span{display:none}#note{top:108px;max-width:80vw}}
 </style></head><body data-screen="menu">
 <canvas id="c"></canvas>
 <div id="hud">
  <div class="p" id="tl"><b id="job"></b><span id="goal"></span></div>
  <div class="p" id="note"></div>
  <div class="p" id="tr"><div class="row"><span class="big" id="time"></span><span class="dim" id="par"></span></div><div id="prog"><div class="bar"><i id="pbar"></i></div><span id="ptext"></span></div></div>
- <div class="p" id="bl"><div><span class="big"><span id="load"></span> <small>m³</small></span><div class="bar"><i id="lbar"></i></div><span class="dim">Bucket</span></div>
-  <div><span class="big"><span id="depth"></span> <small>m</small></span><div class="bar" style="visibility:hidden"></div><span class="dim">Teeth height</span></div></div>
+ <div class="p" id="bl"><div><span class="big"><span id="load"></span> <small>m³</small></span><div class="bar"><i id="lbar"></i></div><span class="dim" id="load-name"></span></div>
+  <div><span class="big"><span id="depth"></span> <small>m</small></span><div class="bar" style="visibility:hidden"></div><span class="dim" id="depth-name"></span></div></div>
  <div class="p" id="keys">
-  <div class="stick"><span class="u"><b>W</b> <span id="l-up"></span></span><span class="l"><b>A</b> Swing left</span><div class="w"><i id="ls"></i></div><span class="r"><b>D</b> Swing right</span><span class="d"><b>S</b> <span id="l-dn"></span></span></div>
-  <div class="stick"><span class="u"><b>↑</b> <span id="r-up"></span></span><span class="l"><b>←</b> Curl</span><div class="w"><i id="rs"></i></div><span class="r"><b>→</b> Dump</span><span class="d"><b>↓</b> <span id="r-dn"></span></span></div>
-  <div id="more"><b>Shift + WASD</b><span>Drive</span><b>Space</b><span>Fine control</span><b>C</b><span>Camera</span><b>H</b><span>Send truck</span><b>K</b><span>Hide keys</span></div>
+  <div class="stick"><span class="u"><b>W</b> <span id="l-up"></span></span><span class="l"><b>A</b> <span id="l-l"></span></span><div class="w"><i id="ls"></i></div><span class="r"><b>D</b> <span id="l-r"></span></span><span class="d"><b>S</b> <span id="l-dn"></span></span></div>
+  <div class="stick"><span class="u"><b>↑</b> <span id="r-up"></span></span><span class="l"><b>←</b> <span id="r-l"></span></span><div class="w"><i id="rs"></i></div><span class="r"><b>→</b> <span id="r-r"></span></span><span class="d"><b>↓</b> <span id="r-dn"></span></span></div>
+  <div id="more"></div>
  </div>
  <div class="p" id="truck"><span id="tstate"></span><div class="bar"><i id="tbar"></i></div><span class="dim" id="ttext"></span></div>
 </div>
 <div class="screen" id="menu"><div class="top"><div><h1>Dig Site</h1><div class="sub">Real dirt. Pick a job.</div></div><div class="btns"><button class="pattern"></button><button class="time"></button><button class="sound"></button></div></div><div id="cards"></div></div>
-<div class="screen" id="pause"><div class="sheet"><h2>Paused</h2><div class="dim" style="margin-top:10px">Drag to look around, scroll to zoom. 1 to 4 pick a camera. R / F and T / G work the left and right tracks separately. L changes the light, X the control pattern, M the sound. A game controller works too.</div>
+<div class="screen" id="pause"><div class="sheet"><h2>Paused</h2><div class="dim" style="margin-top:10px">Drag to look around, scroll to zoom. 1 to 4 pick a camera. R / F and T / G work the left and right tracks separately. On Open Site, Tab switches machine. L changes the light, X the control pattern, M the sound. A game controller works too.</div>
  <div class="btns"><button class="go" id="resume">Resume</button><button id="restart">Restart job</button><button id="quit">All jobs</button></div><div class="btns"><button class="pattern"></button><button class="time"></button><button class="sound"></button></div><div class="dim pattern-note" style="margin-top:10px"></div></div></div>
 <div class="screen" id="end"><div class="sheet"><h2 id="end-title"></h2><div id="end-stars"></div><div id="end-lines"></div><div class="btns"><button class="go" id="end-go"></button><button id="end-again">Replay</button><button id="end-menu">All jobs</button></div></div></div>
 <script>/*GAME*/</script></body></html>
