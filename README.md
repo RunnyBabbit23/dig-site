@@ -1,14 +1,17 @@
 # Dig Site
 
-An excavator and bulldozer simulator for macOS. The ground is real: dig a hole
-and it stays dug, pile up dirt and it slumps.
+An excavator and bulldozer simulator for Mac and iPad. The ground is real: dig
+a hole and it stays dug, pile up dirt and it slumps.
 
 **[Download Dig Site](https://github.com/RunnyBabbit23/dig-site/releases/latest)** for Apple
 silicon Macs with macOS 13 or later. Open the zip and move Dig Site to your
 Applications folder. It is signed and notarized by Apple.
 
+The iPad app has no download yet, but you can [build it yourself](#ipad).
+
 ![A yellow excavator scooping from a dirt pile beside a red dump truck](docs/screenshot.jpg)
 ![A yellow bulldozer pushing a landslide off a road](docs/bulldozer.jpg)
+![The iPad version, with a joystick in each bottom corner](docs/ipad.jpg)
 
 ## Jobs
 
@@ -28,6 +31,8 @@ Every job but Open Site is timed and scored out of three stars.
 
 ## Build from source
 
+### Mac
+
 You need macOS 13 or later, [Node.js](https://nodejs.org), and Apple's Command
 Line Tools (`xcode-select --install`).
 
@@ -39,7 +44,21 @@ Line Tools (`xcode-select --install`).
 
 To keep it, drag `build/Dig Site.app` into Applications. The game runs offline.
 
-## Controls
+### iPad
+
+You need an iPad with iPadOS 17 or later, [Node.js](https://nodejs.org), and
+Xcode signed in to an Apple account. Developer Mode has to be on: on the iPad,
+Settings → Privacy & Security.
+
+    npm ci
+    npm run build
+    open ios/DigSite.xcodeproj
+
+In Xcode, open the DigSite target's Signing & Capabilities tab, pick your team
+and change the bundle identifier to one of your own. Then choose your iPad and
+press Run. Run `npm run build` again after changing anything in `src/`.
+
+## Mac controls
 
 ### Excavator
 
@@ -82,10 +101,22 @@ or SAE, the backhoe pattern. In both, the bulldozer's `↑` lowers the blade and
 `↓` raises it. The game also reads standard controllers, though
 that hasn't been tested on real hardware yet.
 
+## iPad controls
+
+| Touch | Excavator | Bulldozer |
+| --- | --- | --- |
+| Left stick | Swing, and stick in / out | Drive and turn |
+| Right stick | Boom, and curl / dump | Raise, lower and tilt the blade |
+| Button above the left stick | Drive: the left stick works the tracks | Hold level: keeps the blade at one height |
+
+Drag the scene to look around and pinch to zoom. Buttons on the right change the
+camera, send the truck and, on Open Site, switch machine. Small stick movements
+give fine control. With a keyboard attached, the Mac keys work too.
+
 ## Code
 
 A [Three.js](https://threejs.org) game bundled into one HTML file, inside a
-small Swift window.
+small Swift app for each device.
 
     npm test            # physics checks, plus a scripted operator that plays the jobs
     npm run build       # dist/index.html
@@ -93,6 +124,7 @@ small Swift window.
 - `src/sim.js`: soil, excavator, bulldozer, truck, jobs. No graphics, runs in node.
 - `src/scene.js`, `src/look.js`: models, ground shader, sky, post-processing.
 - `src/audio.js`, `src/main.js`, `src/index.html`: sound, input, screens.
+- `src/touch.js`: joysticks and gestures. `mac/`, `ios/`: the two apps.
 - `test/bot.mjs`: the scripted operator.
 
 In-app check: `DIGSITE_SELFTEST=/tmp/out.png "build/Dig Site.app/Contents/MacOS/DigSite"`
