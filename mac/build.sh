@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds build/Dig Site.app: bundles the game, compiles the window, adds the icon and signs it for this Mac.
+# Builds build/Dig Site.app: bundles the game, compiles the window, adds the icon and signs it
+# (with a Developer ID certificate if this Mac has one, otherwise for this Mac only).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 APP="build/Dig Site.app"; SET=build/AppIcon.iconset
@@ -12,5 +13,10 @@ for s in 16 32 128 256 512; do
   sips -z $((s*2)) $((s*2)) mac/icon.png --out "$SET/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns "$SET" -o "$APP/Contents/Resources/AppIcon.icns"
-codesign --force --sign - "$APP"
+DEVID="$(security find-identity -v -p codesigning | awk '/Developer ID Application/ && !n++ {print $2}')"
+if [[ -n "$DEVID" ]]; then
+  codesign --force --options runtime --timestamp --sign "$DEVID" "$APP"
+else
+  codesign --force --sign - "$APP"
+fi
 echo "Built $APP"
