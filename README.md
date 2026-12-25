@@ -3,6 +3,10 @@
 An excavator and bulldozer simulator for macOS. The ground is real: dig a hole
 and it stays dug, pile up dirt and it slumps.
 
+**[Download Dig Site](https://github.com/RunnyBabbit23/dig-site/releases/latest)** for Apple
+silicon Macs with macOS 13 or later. Open the zip and move Dig Site to your
+Applications folder. It is signed and notarized by Apple.
+
 ![A yellow excavator scooping from a dirt pile beside a red dump truck](docs/screenshot.jpg)
 ![A yellow bulldozer pushing a landslide off a road](docs/bulldozer.jpg)
 
@@ -22,7 +26,7 @@ and it stays dug, pile up dirt and it slumps.
 
 Every job but Open Site is timed and scored out of three stars.
 
-## Build and play
+## Build from source
 
 You need macOS 13 or later, [Node.js](https://nodejs.org), and Apple's Command
 Line Tools (`xcode-select --install`).
