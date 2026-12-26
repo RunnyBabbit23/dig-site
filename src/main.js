@@ -1,4 +1,4 @@
-import { World, JOBS, TRUCK_CAP, GEO, DOZ, clamp } from './sim.js';
+import { World, JOBS, FINDS, TRUCK_CAP, GEO, DOZ, clamp } from './sim.js';
 import { View, TIMES } from './scene.js';
 import { Sound } from './audio.js';
 import { Stick, press, look } from './touch.js';
@@ -11,10 +11,13 @@ const PATTERNS = {
   iso: ['ISO', 'Real excavator pattern: pull back (down arrow) to raise the boom'],
   sae: ['SAE', 'Backhoe pattern: boom on the left hand (W / S), stick on the right'],
 };
-let pattern = store.get('pattern', 'easy'), best = store.get('best', {}), screen = 'menu', note = '', noteT = 0, horn = false, hold = false, ripper = false, pick = 0, finds = store.get('finds', []);
+// Saved data is checked on the way in, so a damaged save cannot stop the game from starting.
+const savedBest = (v) => Object.fromEntries(JOBS.filter((j) => v && typeof v === 'object' && Number.isFinite(v[j.id]?.time)).map((j) => [j.id, { stars: clamp(v[j.id].stars | 0, 0, 3), time: Math.max(0, v[j.id].time) }]));
+const savedFinds = (v) => FINDS.map(([kind]) => kind).filter((k) => Array.isArray(v) && v.includes(k));
+let pattern = store.get('pattern', 'easy'), best = savedBest(store.get('best', {})), screen = 'menu', note = '', noteT = 0, horn = false, hold = false, ripper = false, pick = 0, finds = savedFinds(store.get('finds', []));
 view.setTime(clamp(store.get('time', 1) | 0, 0, 2));
 const nextTime = () => { const i = (view.time + 1) % TIMES.length; view.setTime(i); store.set('time', i); say(TIMES[i].name, 1.5); refresh(); };
-if (!PATTERNS[pattern]) pattern = 'easy';
+if (!Object.hasOwn(PATTERNS, pattern)) pattern = 'easy';
 const HELP = $('help').textContent;
 const CAMS = ['Chase', 'Cab', 'Overview', 'Side'];
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -199,4 +202,4 @@ function tick(dt) {
 world.start(JOBS.find((j) => j.free)); view.setJob(world); show('menu');
 if (navigator.maxTouchPoints > 0) setTouch(true);
 requestAnimationFrame(frame);
-window.dig = { world, view, begin, show, tick, down, JOBS };
+if (window.digDebug) window.dig = { world, view, begin, show, tick, down, JOBS };  // the Mac self-test sets digDebug before the page loads

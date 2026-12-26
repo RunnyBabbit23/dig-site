@@ -16,6 +16,11 @@ struct GameView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate {
         // iPadOS can drop the web content while the app is in the background.
         func webViewWebContentProcessDidTerminate(_ web: WKWebView) { GameView.load(web) }
+        // The view only ever shows the bundled game.
+        func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            let to = action.request.url
+            decisionHandler(to?.isFileURL == true && to?.resolvingSymlinksInPath().path == GameView.page.resolvingSymlinksInPath().path ? .allow : .cancel)
+        }
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> WKWebView {
@@ -31,8 +36,6 @@ struct GameView: UIViewRepresentable {
         GameView.load(web); return web
     }
     func updateUIView(_ web: WKWebView, context: Context) {}
-    static func load(_ web: WKWebView) {
-        let url = Bundle.main.url(forResource: "index", withExtension: "html")!
-        web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-    }
+    static let page = Bundle.main.url(forResource: "index", withExtension: "html")!
+    static func load(_ web: WKWebView) { web.loadFileURL(page, allowingReadAccessTo: page) }
 }

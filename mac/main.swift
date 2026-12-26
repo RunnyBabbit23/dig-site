@@ -7,11 +7,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     var webView: WKWebView!
     // DIGSITE_SELFTEST=/path/out.png plays a few seconds, saves a picture, prints frame rate and quits.
     let selfTest = ProcessInfo.processInfo.environment["DIGSITE_SELFTEST"]
+    let page = Bundle.main.url(forResource: "index", withExtension: "html")!
 
     func applicationDidFinishLaunching(_ note: Notification) {
         setupMenu()
         let config = WKWebViewConfiguration()
         config.mediaTypesRequiringUserActionForPlayback = []
+        if selfTest != nil { config.userContentController.addUserScript(WKUserScript(source: "window.digDebug = true", injectionTime: .atDocumentStart, forMainFrameOnly: true)) }
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let rect = NSRect(x: 0, y: 0, width: min(1360, screen.width * 0.94), height: min(850, screen.height * 0.9))
         webView = WKWebView(frame: rect, configuration: config)
@@ -26,9 +28,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         window.center()
         if selfTest == nil { window.setFrameAutosaveName("DigSite") }
         window.makeKeyAndOrderFront(nil)
-        let url = Bundle.main.url(forResource: "index", withExtension: "html")!
-        webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        webView.loadFileURL(page, allowingReadAccessTo: page)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // The window only ever shows the bundled game: a dropped file or link is not opened.
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let to = action.request.url
+        decisionHandler(to?.isFileURL == true && to?.resolvingSymlinksInPath().path == page.resolvingSymlinksInPath().path ? .allow : .cancel)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
