@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { N, S, HALF, baseHeight, ROAD_Z, RAIL_Z, WATER, GEO, DOZ, BED, clamp } from './sim.js';
+import { N, S, HALF, baseHeight, ROAD_Z, RAIL_Z, WATER, GEO, DOZ, RIP, ripX, BED, clamp } from './sim.js';
 import { makeNoise, partMaterial, rnd, U, TIMES, Sky, Post } from './look.js';
 export { TIMES };
 
@@ -152,7 +152,7 @@ class Ground {
       const k = j * N + i, h = H[k], l = H[i ? k - 1 : k], e = H[i < N - 1 ? k + 1 : k], u = H[j ? k - N : k], d = H[j < N - 1 ? k + N : k];
       P[k * 3 + 1] = h;
       const nx = l - e, nz = u - d, ny = 2 * S, q = 1 / Math.hypot(nx, ny, nz); M[k * 3] = nx * q; M[k * 3 + 1] = ny * q; M[k * 3 + 2] = nz * q;
-      A[k * 3] = t.worn[k]; A[k * 3 + 1] = Math.min(1, t.loose[k] * 14); A[k * 3 + 2] = t.orig[k] - h;
+      A[k * 3] = t.worn[k]; A[k * 3 + 1] = Math.min(1, (t.loose[k] + t.rip[k]) * 14); A[k * 3 + 2] = t.orig[k] - h;
       const g = zone[k];
       if (g === g) { const v = h - g, c = this.grade ? (v > 0.2 ? tint.dig : v < -0.2 ? tint.low : tint.ok) : v > 0.12 ? tint.dig : v < -0.35 ? tint.over : tint.ok; Z[k * 4] = c[0]; Z[k * 4 + 1] = c[1]; Z[k * 4 + 2] = c[2]; Z[k * 4 + 3] = 1; } else Z[k * 4 + 3] = 0;
       const f = this.tuft[k]; if (f >= 0) { G[f * 4 + 1] = h - 0.01; G[f * 4 + 3] = t.worn[k] > 0.3 ? 0 : this.gs[f]; }
@@ -348,9 +348,10 @@ class Dozer {
     for (const s of [-1, 1]) k.box(x1 + 0.12, x1 + 0.2, y1 - 0.02, y1 + 0.1, s * 0.55 - 0.09, s * 0.55 + 0.09, BLACK, 0.02).box(x1 + 0.195, x1 + 0.21, y1, y1 + 0.08, s * 0.55 - 0.07, s * 0.55 + 0.07, LAMP, 0).box(x0 - 0.13, x0 - 0.1, 1.5, 1.6, s * 0.5 - 0.1, s * 0.5 + 0.1, TAIL, 0)
       .hose([[-0.7, 1.32, s * 1.28], [-0.7, 1.9, s * 1.3], [-0.3, 1.95, s * 1.3], [0.1, 1.9, s * 1.28], [0.12, 1.32, s * 1.26]], 0.018, PAINT);
     k.cyl(0.07, 0.14, 'y', [0xff7a00, 0.2, 0, 5], -1.2, y1 + 0.22, 0.4, 14).box(-0.32, -0.16, 1.62, 1.98, -0.5, 0.5, BLACK, 0.03);
-    // tank and ripper at the back
-    k.box(-2.0, -1.5, 1.0, 1.95, -0.72, 0.72, PAINT, 0.08).box(-2.1, -1.9, 0.62, 0.95, -0.85, 0.85, DARK, 0.03);
-    for (const s of [-1, 0, 1]) k.plate([[-2.12, 0.98], [-1.98, 0.98], [-2.0, 0.6], [-2.12, 0.42], [-2.2, 0.4], [-2.14, 0.62]], s * 0.6 - 0.045, s * 0.6 + 0.045, WORN, 0.01);
+    // tank at the back, with the brackets the ripper hangs from
+    k.box(-2.0, -1.5, 1.0, 1.95, -0.72, 0.72, PAINT, 0.08).box(-1.95, -1.6, 0.6, 1.0, -0.6, 0.6, DARK, 0.03);
+    for (const s of [-1, 1]) for (const z of [0.3, 0.52]) k.plate([[-1.9, 0.66], [-2.03, 0.72], [-2.03, 0.88], [-1.98, 1.5], [-2.06, 1.56], [-2.06, 1.68], [-1.9, 1.7]], s * z - 0.02, s * z + 0.02, DARK, 0.005);
+    for (const s of [-1, 1]) k.cyl(0.05, 0.3, 'z', STEEL, RIP.px, RIP.py, s * 0.41, 14).cyl(0.04, 0.3, 'z', STEEL, -2.03, 1.61, s * 0.41, 14);
     k.mesh(this.root, clean); this.pads = shoes(DTRK.n, 0.075); this.root.add(this.pads);
     for (const s of [-1, 1]) { const l = label('LC 6', 0.6, 0.24, '#1b1e20'); l.position.set(-1.18, 1.55, s * 1.306); if (s < 0) l.rotation.y = Math.PI; this.root.add(l); }
     const seat = this.seat = new THREE.Group(); seat.position.set(-1.2, 0, 0.9); this.root.add(seat); operator(seat, clean);
@@ -367,8 +368,19 @@ class Dozer {
     b.box(-0.36, -0.18, 0.28, 0.5, -w + 0.1, w - 0.1, PAINT, 0.03).box(-0.36, -0.18, 0.8, 0.96, -w + 0.1, w - 0.1, PAINT, 0.03).box(-0.17, 0.03, H - 0.01, H + 0.05, -w, w, DARK, 0.01);
     b.mesh(this.blade, mat);
     const unit = (r, c) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 18).rotateZ(-Math.PI / 2).translate(0.5, 0, 0), new THREE.MeshStandardMaterial({ color: c[0], roughness: c[1], metalness: c[2] })); m.castShadow = m.receiveShadow = true; this.root.add(m); return m; };
+    // ripper: toolbar and three shanks. Origin at the points, which sit RIP.toe ahead of the bar's pins.
+    this.ripper = new THREE.Group(); this.root.add(this.ripper); const y = RIP.shank, x = -RIP.toe, p = new Kit(0.015);
+    p.box(x - 0.24, x - 0.02, y - 0.13, y + 0.13, -1.05, 1.05, PAINT, 0.03);
+    for (const s of [-1, 1]) { p.box(x - 0.26, x, y - 0.15, y + 0.15, s * 1.05 - 0.02, s * 1.05 + 0.02, DARK); for (const z of [0.3, 0.52]) p.plate([[x - 0.06, y - 0.1], [x + 0.05, y - 0.05], [x + 0.05, y + 0.05], [x - 0.02, y + 0.36], [x - 0.12, y + 0.36], [x - 0.2, y + 0.1]], s * z - 0.02, s * z + 0.02, DARK, 0.005); p.cyl(0.05, 0.3, 'z', STEEL, x, y, s * 0.41, 14).cyl(0.04, 0.3, 'z', STEEL, x - 0.07, y + 0.31, s * 0.41, 14); }
+    for (const z of RIP.z) {
+      p.box(x - 0.29, x + 0.03, y - 0.17, y + 0.17, z - 0.09, z + 0.09, DARK, 0.02).cyl(0.03, 0.24, 'z', STEEL, x - 0.13, y + 0.05, z, 12);
+      p.plate([[x - 0.23, y + 0.3], [x - 0.04, y + 0.3], [x - 0.05, 0.42], [-0.13, 0.2], [-0.05, 0.09], [-0.14, 0.03], [-0.25, 0.14], [x - 0.22, 0.4]], z - 0.04, z + 0.04, WORN, 0.008);
+      p.plate([[0, 0], [-0.03, 0.05], [-0.13, 0.15], [-0.2, 0.08], [-0.12, 0]], z - 0.05, z + 0.05, [0xb4b0a7, 0.35, 0.9], 0.006);
+    }
+    p.mesh(this.ripper, mat);
     const beam = () => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 0.24, 0.16).translate(0.5, 0, 0), new THREE.MeshStandardMaterial({ color: PAINT[0], roughness: 0.45 })); m.castShadow = m.receiveShadow = true; this.root.add(m); return m; };
-    this.arms = [-1, 1].map((s) => ({ s, arm: beam(), a: unit(0.075, PAINT), b: unit(0.04, CHROME) })); this.q = new THREE.Object3D();
+    this.arms = [-1, 1].map((s) => ({ s, arm: beam(), a: unit(0.075, PAINT), b: unit(0.04, CHROME) }));
+    this.links = [-1, 1].map((s) => { const link = beam(); link.scale.set(1, 0.6, 0.9); return { z: s * 0.41, link, a: unit(0.06, PAINT), b: unit(0.032, CHROME) }; }); this.q = new THREE.Object3D();
   }
   line(m, p, q, z, len) { m.position.set(p[0], p[1], z); m.rotation.z = Math.atan2(q[1] - p[1], q[0] - p[0]); m.scale.x = len || Math.hypot(q[0] - p[0], q[1] - p[1]); }
   update(d) {
@@ -378,6 +390,11 @@ class Dozer {
       const up = (z) => d.lift + z * d.tilt;
       this.line(arm, [-0.25, 0.55], [DOZ.bx - 0.3, up(s * 1.42) + 0.31], s * 1.42);
       const p = [1.5, 1.42], q = [DOZ.bx - 0.26, up(s * 0.5) + 0.72]; this.line(a, p, q, s * 0.72, 0.62); this.line(b, p, q, s * 0.72);
+    }
+    const X = ripX(d.rip); this.ripper.position.set(X, d.rip, 0);
+    for (const { z, link, a, b } of this.links) {
+      const pin = [X - RIP.toe, d.rip + RIP.shank], from = [-2.03, 1.61], to = [pin[0] - 0.07, pin[1] + 0.31];
+      this.line(link, [RIP.px, RIP.py], pin, z); this.line(a, from, to, z, 0.42); this.line(b, from, to, z);
     }
     belts(this.pads, DTRK, d, this.q); this.root.updateMatrixWorld(true);
   }

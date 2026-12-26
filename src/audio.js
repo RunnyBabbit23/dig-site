@@ -31,7 +31,7 @@ export class Sound {
     const rev = low * (1 + flow * 0.22 - ex.effort * 0.13), q = quiet ? 0 : 1;
     to(this.eng.a, 42 * rev); to(this.eng.b, 63.4 * rev); to(this.eng.c, 21 * rev); to(this.eng.cut, 210 + 260 * flow + 200 * ex.effort); to(this.eng.g, q * (0.3 + 0.16 * ex.effort));
     to(this.hyd.g, q * flow * 0.028); to(this.hyd.a, 380 + 260 * flow - 120 * ex.effort); to(this.hyd.b, 770 + 500 * flow - 200 * ex.effort);
-    to(this.dig.g, q * (ev.dug ? 0.35 : 0), 0.05); to(this.pour.g, q * (ev.pour ? 0.2 : 0), 0.08); to(this.gas.g, q * (world.state === 'failed' ? 0.4 : 0));
+    to(this.dig.g, q * (ev.dug || ev.rip ? 0.35 : 0), 0.05); to(this.dig.f, ev.rip ? 250 : 420); // the ripper growls lower to(this.pour.g, q * (ev.pour ? 0.2 : 0), 0.08); to(this.gas.g, q * (world.state === 'failed' ? 0.4 : 0));
     if (!quiet && v.left + v.right < -0.3 && t > this.beepAt) { this.beepAt = t + 0.9; this.note('square', 1180, 1180, 0.4, 0.05); }
   }
 }

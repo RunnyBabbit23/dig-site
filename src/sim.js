@@ -24,6 +24,7 @@ export class Terrain {
     this.h = new Float32Array(N * N);      // surface height
     this.orig = new Float32Array(N * N);   // height before any work
     this.loose = new Float32Array(N * N);  // thickness of loose spoil on top
+    this.rip = new Float32Array(N * N);    // thickness of ripped ground under that: broken up, but still in place
     this.worn = new Float32Array(N * N);   // 0 grass .. 1 bare dirt
     this.dirty = null;                     // region the renderer must refresh
     this.active = null;                    // region that may still slump
@@ -33,7 +34,7 @@ export class Terrain {
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const k = j * N + i;
       this.h[k] = this.orig[k] = baseHeight(i * S - HALF, j * S - HALF);
-      this.loose[k] = this.worn[k] = 0;
+      this.loose[k] = this.rip[k] = this.worn[k] = 0;
     }
     this.active = null;
     this.dirty = [0, 0, N - 1, N - 1];
@@ -60,10 +61,17 @@ export class Terrain {
   }
   cut(k, d) {
     this.h[k] -= d;
-    this.loose[k] = Math.max(0, this.loose[k] - d);
+    this.peel(k, d);
     this.worn[k] = 1;
     this.touch(k);
   }
+  // Take d off the top layers: loose soil first, then ripped ground.
+  peel(k, d) {
+    const l = Math.min(d, this.loose[k]); this.loose[k] -= l;
+    if (d > l) this.rip[k] = Math.max(0, this.rip[k] - (d - l));
+  }
+  // Undug ground within d of the surface.
+  solid(k, d) { return Math.max(0, d - this.loose[k] - this.rip[k]); }
   // Drop vol m³ of loose soil in a soft circular footprint. Conserves volume exactly.
   add(x, z, vol, radius = 0.35) {
     const lim = HALF - 1;
@@ -100,7 +108,7 @@ export class Terrain {
         if (diff > hard) mv = (diff - hard) * 0.25;
         if (loose[a] > 0.004 && diff > soft + 0.004) mv = Math.max(mv, Math.min((diff - soft) * 0.22, loose[a]));
         if (mv > 0.0008) {
-          h[a] -= mv; loose[a] = Math.max(0, loose[a] - mv);
+          h[a] -= mv; this.peel(a, mv);
           h[b] += mv; loose[b] += mv; this.worn[a] = this.worn[b] = 1;
           this.touch(a); this.touch(b);
         }
@@ -303,7 +311,7 @@ export class Excavator extends Tracked {
   }
   // Soil columns standing above the bucket shell in pose p.
   overlap(p) {
-    const k = this.fk(p), cells = new Map(), { h, loose } = this.t; let vol = 0, soft = 0;
+    const k = this.fk(p), cells = new Map(), { h } = this.t; let vol = 0, soft = 0;
     for (const s of FLOOR) {
       const q = k.bkt(s);
       for (let l = -4; l <= 4; l++) {
@@ -311,7 +319,7 @@ export class Excavator extends Tracked {
         if (h[i] > w[1] && (o === undefined || w[1] < o)) cells.set(i, w[1]);
       }
     }
-    for (const [i, y] of cells) { const d = h[i] - y; vol += d; soft += Math.min(d, loose[i]); }
+    for (const [i, y] of cells) { const d = h[i] - y; vol += d; soft += d - this.t.solid(i, d); }
     return { cells, vol: vol * CELL, soft: vol > 0 ? soft / vol : 0 };
   }
   step(dt, inp, truck, other) {
@@ -411,19 +419,22 @@ export class Excavator extends Tracked {
 // The blade works directly on the terrain. Soil in its way is cut to the cutting edge and set down just
 // ahead, so the heap, the spill round the blade's ends and the windrows all come from the slumping above.
 export const DOZ = { bx: 2.75, width: 3.4, height: 1.15, lift: [-0.5, 1.0], tilt: [-0.17, 0.17], cap: 4 };
+// Ripper: a beam on parallel arms behind the tank, with three shanks. `rip` is the height of the points.
+export const RIP = { px: -1.95, py: 0.8, arm: 0.85, shank: 0.75, toe: 0.12, up: 0.6, down: -0.5, z: [-0.85, 0, 0.85], reach: 0.45, speed: 0.6 };
+export const ripX = (rip) => RIP.px + RIP.toe - Math.sqrt(RIP.arm ** 2 - (rip + RIP.shank - RIP.py) ** 2);
 const DSPEED = { fwd: 2.1, back: 2.5, lift: 0.55, tilt: 0.22 };
 export class Bulldozer extends Tracked {
   constructor(terrain) {
     super(); this.kind = 'dozer'; this.gauge = 1.0; this.pitchArm = 0.7; this.t = terrain;
-    this.v = { left: 0, right: 0, lift: 0, tilt: 0 }; this.swing = 0; this.col = new Float32Array(18);
+    this.v = { left: 0, right: 0, lift: 0, tilt: 0, rip: 0 }; this.swing = 0; this.col = new Float32Array(18);
     this.reset();
   }
   reset(x = 0, z = 0, yaw = 0) {
-    Object.assign(this, { x, z, yaw, lift: 0.35, tilt: 0, hold: null, load: 0, peak: 0, distL: 0, distR: 0, effort: 0, lift0: 0, sx: 0, sz: 0, way: 1 });
+    Object.assign(this, { x, z, yaw, lift: 0.35, tilt: 0, hold: null, rip: RIP.up, ripTo: null, ripDepth: 0, bite: 0, load: 0, peak: 0, distL: 0, distR: 0, effort: 0, lift0: 0, sx: 0, sz: 0, way: 1 });
     for (const k in this.v) this.v[k] = 0;
     this.y = this.t.height(x, z); this.settle(1);
   }
-  flow() { const v = this.v; return Math.min(1, (Math.abs(v.lift) / 0.55 + Math.abs(v.tilt) / 0.22) * 0.35 + (Math.abs(v.left) + Math.abs(v.right)) / 5); }
+  flow() { const v = this.v; return Math.min(1, (Math.abs(v.lift) / 0.55 + Math.abs(v.tilt) / 0.22 + Math.abs(v.rip) / RIP.speed) * 0.35 + (Math.abs(v.left) + Math.abs(v.right)) / 5); }
   tip() { const { f, u } = this; return [0, 1, 2].map((i) => [this.x, this.y, this.z][i] + f[i] * DOZ.bx + u[i] * this.lift); }
   // Blade height that sits at world height y.
   liftFor(y) { return (y - this.y - this.f[1] * DOZ.bx) / this.u[1]; }
@@ -431,11 +442,36 @@ export class Bulldozer extends Tracked {
   toggleHold() { this.hold = this.hold === null ? this.tip()[1] : null; return this.hold !== null; }
   pen(x, y, z) {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), dx = x - this.x, dz = z - this.z, a = c * dx - s * dz, b = s * dx + c * dz;
-    return Math.max(0, Math.min(a + 2.3, 3.1 - a, 1.7 - Math.abs(b), y - this.y + 0.2, 2.9 - (y - this.y)));
+    return Math.max(0, Math.min(a + 2.9, 3.1 - a, 1.7 - Math.abs(b), y - this.y + 0.2, 2.9 - (y - this.y)));
+  }
+  // Drop the ripper all the way in, or lift it clear.
+  toggleRip() { this.ripTo = (this.ripTo ?? this.rip) > 0 ? RIP.down : RIP.up; return this.ripTo < 0; }
+  // Where a ripper point is, `ahead` metres in front of itself.
+  point(z, ahead = 0) { const a = ripX(this.rip) + ahead, { f, u, r } = this; return [0, 1, 2].map((i) => [this.x, this.y, this.z][i] + f[i] * a + u[i] * this.rip + r[i] * z); }
+  // Break the ground round each point, shallower between the shanks. It stays where it is, but the blade or a
+  // bucket then takes it like loose soil. Each shank also throws up a furrow. Returns the volume broken.
+  tear() {
+    const { t } = this, c = Math.cos(this.yaw), s = Math.sin(this.yaw), R = RIP.reach; let vol = 0; this.ripDepth = 0;
+    for (const z of RIP.z) {
+      const [x, y, w] = this.point(z), deep = t.height(x, w) - y; this.ripDepth = Math.max(this.ripDepth, deep);
+      if (deep < 0.03 || Math.max(Math.abs(x), Math.abs(w)) > HALF - 1) continue;
+      const ci = Math.round((x + HALF) / S), cj = Math.round((w + HALF) / S);
+      for (let j = cj - 3; j <= cj + 3; j++) for (let i = ci - 3; i <= ci + 3; i++) {
+        const dx = i * S - HALF - x, dz = j * S - HALF - w, a = c * dx - s * dz, b = s * dx + c * dz;
+        if (Math.abs(a) > 0.15 || Math.abs(b) > R) continue;
+        const k = j * N + i, d = t.solid(k, t.h[k] - y - 0.3 * deep * Math.abs(b) / R);
+        if (d < 0.005) continue;
+        t.rip[k] += d; t.worn[k] = 1; t.touch(k); vol += d * CELL;
+        if (Math.abs(b) > 0.1) continue;
+        const f = Math.min(0.1, d * (0.16 + 0.12 * Math.random())); t.cut(k, f);
+        for (const e of [-0.24, 0.24]) t.add(x + c * a + s * (b + e), w - s * a + c * (b + e), f * CELL / 2, 0.12);
+      }
+    }
+    return vol;
   }
   // Soil standing above the cutting edge, in a strip along the blade.
   strip(p) {
-    const c = Math.cos(p.yaw), s = Math.sin(p.yaw), { h, loose } = this.t, { f, u, r } = this;
+    const c = Math.cos(p.yaw), s = Math.sin(p.yaw), { h } = this.t, { f, u, r } = this;
     const y0 = this.y + f[1] * DOZ.bx + u[1] * p.lift, roll = r[1] + p.tilt, half = DOZ.width / 2;
     const bx = p.x + c * DOZ.bx, bz = p.z - s * DOZ.bx, cells = [], R = half + 0.4;
     const i0 = Math.max(1, Math.ceil((bx - R + HALF) / S)), i1 = Math.min(N - 2, Math.floor((bx + R + HALF) / S));
@@ -445,7 +481,7 @@ export class Bulldozer extends Tracked {
       const dx = i * S - HALF - bx, dz = j * S - HALF - bz, a = c * dx - s * dz, b = s * dx + c * dz;
       if (Math.abs(a) > 0.22 || Math.abs(b) > half) continue;
       const k = j * N + i, d = h[k] - (y0 + b * roll);
-      if (d > 0) { cells.push(k, d, b); hard += Math.max(0, d - loose[k]); }
+      if (d > 0) { cells.push(k, d, b); hard += this.t.solid(k, d); }
     }
     return { cells, hard: hard * CELL, bx, bz, c, s, y0, roll };
   }
@@ -461,11 +497,24 @@ export class Bulldozer extends Tracked {
   step(dt, inp, truck, other) {
     const ev = {}, v = this.v;
     const ease = (k, target, up, down) => { const rate = Math.abs(target) > Math.abs(v[k]) && target * v[k] >= 0 ? up : down; v[k] += clamp(target - v[k], -rate * dt, rate * dt); };
-    const drag = 1 / (1 + 1.1 * (this.load / DOZ.cap) ** 2), pace = (x = 0) => x * (x > 0 ? DSPEED.fwd * drag : DSPEED.back);
-    ease('left', pace(inp.left), 2.2, 4.5); ease('right', pace(inp.right), 2.2, 4.5);
+    // Solid ground ahead of the points holds the machine back; ground that is already ripped lets it run.
+    const inGround = this.ripDepth > 0.03; let bite = 0;
+    if (inGround) for (const z of RIP.z) { const [x, y, w] = this.point(z, 0.3); bite += this.t.solid(this.t.index(x, w), Math.max(0, this.t.height(x, w) - y)) / 1.5; }
+    this.bite += (bite - this.bite) * Math.min(1, dt * 6);
+    const drag = 1 / (1 + 1.1 * (this.load / DOZ.cap) ** 2 + 0.8 * this.bite), pace = (x = 0) => x * (x > 0 ? DSPEED.fwd * drag : DSPEED.back);
+    let L = inp.left || 0, R = inp.right || 0;
+    if (inGround) {
+      // Shanks only pull forwards. Backing up lifts them out first, and they fight a tight turn.
+      if (L + R < -0.1) { if (this.ripTo !== RIP.up) ev.stow = true; this.ripTo = RIP.up; L = R = 0; }
+      const m = (L + R) / 2, k = 1 - 0.65 * Math.min(1, this.ripDepth / 0.3); L = m + (L - m) * k; R = m + (R - m) * k;
+    }
+    ease('left', pace(L), 2.2, 4.5); ease('right', pace(R), 2.2, 4.5);
+    if (inp.rip && !ev.stow) this.ripTo = null;
+    ease('rip', this.ripTo === null ? (inp.rip || 0) * RIP.speed : clamp((this.ripTo - this.rip) * 8, -1, 1) * RIP.speed, 3, 5);
     ease('lift', (inp.lift || 0) * DSPEED.lift, 3, 5); ease('tilt', (inp.tilt || 0) * DSPEED.tilt, 1.5, 3);
 
     const old = { x: this.x, z: this.z, yaw: this.yaw, lift: this.lift, tilt: this.tilt }, next = { ...old };
+    this.rip = clamp(this.rip + v.rip * dt, RIP.down, RIP.up);
     if (this.hold !== null) {
       this.hold += v.lift * dt;
       const want = this.liftFor(this.hold); // stop the set height running away from what the blade can reach
@@ -480,7 +529,7 @@ export class Bulldozer extends Tracked {
       next.yaw += turn * dt;
       const c = Math.cos(next.yaw), s = Math.sin(next.yaw), nx = next.x + c * fwd * dt, nz = next.z - s * fwd * dt;
       // Clearance from the truck at the middle, the blade's ends and the back corners.
-      const gap = (p) => { let g = 9; if (truck) for (const [a, b] of [[0, 0], [3, -1.7], [3, 0], [3, 1.7], [-2.2, -1.2], [-2.2, 1.2]]) {
+      const gap = (p) => { let g = 9; if (truck) for (const [a, b] of [[0, 0], [3, -1.7], [3, 0], [3, 1.7], [-2.9, -1.2], [-2.9, 1.2]]) {
         const C = Math.cos(p.yaw), D = Math.sin(p.yaw), x = p.x + C * a + D * b, z = p.z - D * a + C * b;
         g = Math.min(g, Math.hypot(Math.max(0, Math.abs(x - truck.x) - 3.6), Math.max(0, Math.abs(z - truck.z) - 1.35)));
       } return g; };
@@ -511,13 +560,14 @@ export class Bulldozer extends Tracked {
     // Count each heap once, when it's left behind.
     this.load = this.heap(q); this.peak = Math.max(this.peak, this.load);
     if (this.load < this.peak * 0.4 && this.peak > 0.2) { ev.took = this.peak; this.peak = this.load; }
-    const effort = Math.abs(fwd) + Math.abs(turn) > 0.05 ? clamp(Math.max(strain, this.load / DOZ.cap), 0, 1) : 0;
+    const effort = Math.abs(fwd) + Math.abs(turn) > 0.05 ? clamp(Math.max(strain, this.load / DOZ.cap, this.bite * 1.8), 0, 1) : 0;
     this.effort += (effort - this.effort) * Math.min(1, dt * 8);
     // Track travel follows the engine, not the ground, so a stalled push visibly spins them.
     this.distL += v.left * dt; this.distR += v.right * dt;
     Object.assign(this, next);
     if (moved > 1e-6) this.wear(dt);
     this.settle(Math.min(1, dt * 7));
+    ev.rip = this.tear();
     return ev;
   }
 }
@@ -580,14 +630,14 @@ export const JOBS = [
     touchTip: 'Blue is high, orange is low, green is done. Push each mound into the dip beside it. Tap Hold level to keep the blade at one height, which makes flat ground easy.' },
   { id: 'pond', name: 'Stock Pond', blurb: 'Cut a pond with sloping ends.', goal: 'Dig the marked pond: 1 m deep in the middle, sloping up at both ends', par: 420, need: 0.86, machine: 'dozer', from: [-11, 0],
     zones: [rect(-3, 11, -2, 2, (x) => Math.abs(x - 4) / 7 - 1)],
-    tip: 'Take thin cuts: too deep and the tracks spin. Push all the way out of the far end, back up, and go again. Leave Space off here so the blade follows the slope.',
-    touchTip: 'Take thin cuts: too deep and the tracks spin. Push all the way out of the far end, back up, and go again. Leave Hold level off here so the blade follows the slope.' },
+    tip: 'Take thin cuts, and hold E to drop the ripper: it breaks the ground behind you, so the next pass goes faster. Push all the way out of the far end, back up, and go again. Leave Space off here so the blade follows the slope.',
+    touchTip: 'Take thin cuts, and tap Ripper: it breaks the ground behind you, so the next pass goes faster. Push all the way out of the far end, back up, and go again. Leave Hold level off here so the blade follows the slope.' },
   { id: 'free', name: 'Open Site', blurb: 'Both machines, endless trucks and no goals.', goal: 'Dig whatever you like', truck: true, free: true, machine: 'both',
     tip: 'Tab switches between the excavator and the bulldozer. H sends the truck. Five things are buried around the site. Groundwater sits 2.3 m down.',
     touchTip: 'Tap Switch machine to change between the excavator and the bulldozer, and Send truck when it is loaded. Five things are buried around the site. Groundwater sits 2.3 m down.' },
 ];
 
-const PARKED = { swing: 0, boom: 0, stick: 0, bucket: 0, left: 0, right: 0, lift: 0, tilt: 0 };
+const PARKED = { swing: 0, boom: 0, stick: 0, bucket: 0, left: 0, right: 0, lift: 0, tilt: 0, rip: 0 };
 export class World {
   constructor() { this.t = new Terrain(); this.excavator = new Excavator(this.t); this.bulldozer = new Bulldozer(this.t); this.start(JOBS.find((j) => j.free)); }
   start(job) {
@@ -626,19 +676,21 @@ export class World {
   update(frame, inp, onLand) {
     const ev = {}, dt = 1 / 120;
     if (inp.hold && this.ex.toggleHold) ev.hold = this.ex.toggleHold();
+    if (inp.ripper && this.ex.toggleRip) { ev.ripper = this.ex.toggleRip(); this.started = true; }
     this.acc = Math.min(this.acc + frame, 0.1);
     while (this.acc >= dt) { this.acc -= dt; this.step(dt, inp, ev, onLand); }
     return ev;
   }
   step(dt, inp, ev, onLand) {
     const { t, truck, clods, excavator: ex } = this, digs = this.machines.includes(ex);
-    if (!this.started && (inp.swing || inp.boom || inp.stick || inp.bucket || inp.left || inp.right || inp.lift || inp.tilt)) this.started = true;
+    if (!this.started && (inp.swing || inp.boom || inp.stick || inp.bucket || inp.left || inp.right || inp.lift || inp.tilt || inp.rip)) this.started = true;
     if (this.started && this.state === 'play') this.time += dt;
     for (const m of this.machines) {
       const e = m.step(dt, m === this.ex ? inp : PARKED, truck, this.machines.find((o) => o !== m));
       if (e.dug) ev.dug = (ev.dug || 0) + e.dug;
       if (e.took) this.moved += e.took;
-      for (const k of ['clank', 'bump', 'crowd']) if (e[k]) ev[k] = true;
+      if (e.rip) ev.rip = (ev.rip || 0) + e.rip;
+      for (const k of ['clank', 'bump', 'crowd', 'stow']) if (e[k]) ev[k] = true;
     }
     // A bucket only holds what its angle allows; the rest pours out over the teeth.
     const k = ex.fk(ex), up = -Math.cos(k.a3);

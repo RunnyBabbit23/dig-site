@@ -11,7 +11,7 @@ const PATTERNS = {
   iso: ['ISO', 'Real excavator pattern: pull back (down arrow) to raise the boom'],
   sae: ['SAE', 'Backhoe pattern: boom on the left hand (W / S), stick on the right'],
 };
-let pattern = store.get('pattern', 'easy'), best = store.get('best', {}), screen = 'menu', note = '', noteT = 0, horn = false, hold = false, pick = 0, finds = store.get('finds', []);
+let pattern = store.get('pattern', 'easy'), best = store.get('best', {}), screen = 'menu', note = '', noteT = 0, horn = false, hold = false, ripper = false, pick = 0, finds = store.get('finds', []);
 view.setTime(clamp(store.get('time', 1) | 0, 0, 2));
 const nextTime = () => { const i = (view.time + 1) % TIMES.length; view.setTime(i); store.set('time', i); say(TIMES[i].name, 1.5); refresh(); };
 if (!PATTERNS[pattern]) pattern = 'easy';
@@ -34,19 +34,20 @@ function readInput() {
   if (!dozer && (down.has('ShiftLeft') || down.has('ShiftRight'))) { left += sy + sx; right += sy - sx; } else { lx = sx; ly = sy; }
   let rx = axis('ArrowRight', 'ArrowLeft'), ry = axis('ArrowUp', 'ArrowDown'), fine = down.has('Space');
   if (touch) { if (drive && !dozer) { left += ls.y + ls.x * 0.8; right += ls.y - ls.x * 0.8; } else { lx += ls.x; ly += ls.y; } rx += rs.x; ry += rs.y; }
+  let rip = axis('KeyQ', 'KeyE');
   const pad = [...(navigator.getGamepads?.() || [])].find((p) => p && p.connected);
   if (pad && screen === 'play') {
     const z = (v = 0) => (Math.abs(v) < 0.14 ? 0 : (v - Math.sign(v) * 0.14) / 0.86), b = (i) => pad.buttons[i]?.value || 0;
     lx += z(pad.axes[0]); ly -= z(pad.axes[1]); rx += z(pad.axes[2]); ry -= z(pad.axes[3]);
-    left += b(6) - b(4); right += b(7) - b(5); fine ||= b(0) > 0.5;
+    left += b(6) - b(4); right += b(7) - b(5); rip += b(12) - b(13); fine ||= b(0) > 0.5;
     const edge = (i, fn) => { const p = b(i) > 0.5; if (p && !pads[i]) fn(); pads[i] = p; };
     edge(3, () => setCam((view.mode + 1) % 4)); edge(1, honk); edge(9, pause); edge(8, swap); edge(0, () => { hold = true; });
   }
   [lx, ly, rx, ry, left, right] = [lx, ly, rx, ry, left, right].map((v) => clamp(v, -1, 1));
   const boom = pattern === 'easy' ? ry : pattern === 'iso' ? -ry : -ly, stick = pattern === 'sae' ? ry : ly;
-  const h = horn, g = hold; horn = hold = false;
+  const h = horn, g = hold, p = ripper; horn = hold = ripper = false;
   // Bulldozer: the left hand drives, the right hand works the blade.
-  if (dozer) return { left: clamp(left + ly + lx * 0.55, -1, 1), right: clamp(right + ly - lx * 0.55, -1, 1), lift: pattern === 'easy' ? ry : -ry, tilt: -rx, hold: g, horn: h, lx, ly, rx, ry };
+  if (dozer) return { left: clamp(left + ly + lx * 0.55, -1, 1), right: clamp(right + ly - lx * 0.55, -1, 1), lift: pattern === 'easy' ? ry : -ry, tilt: -rx, hold: g, rip: clamp(rip, -1, 1), ripper: p, horn: h, lx, ly, rx, ry };
   return { swing: -lx, stick, boom, bucket: rx, left, right, fine, horn: h, lx, ly, rx, ry };
 }
 const IDLE = { swing: 0, stick: 0, boom: 0, bucket: 0, left: 0, right: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
@@ -93,6 +94,7 @@ addEventListener('pointerup', () => sound.start(), true);  // iOS allows sound o
 for (const n of ['gesturestart', 'dblclick']) addEventListener(n, (e) => e.preventDefault());
 press($('t-pause'), pause); press($('t-cam'), () => setCam((view.mode + 1) % 4)); press($('t-truck'), honk); press($('t-swap'), swap);
 press($('t-mode'), () => { if (world.ex.kind === 'dozer') hold = true; else setDrive(!drive); });
+press($('t-rip'), () => { ripper = true; });
 addEventListener('wheel', (e) => { if (screen === 'play') { e.preventDefault(); zoomBy(Math.exp(e.deltaY * 0.0015)); } }, { passive: false });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('resize', () => { view.resize(); setTimeout(() => view.resize(), 300); });  // iPadOS settles its size after turning
@@ -135,9 +137,9 @@ function refresh() {
   ['l-up', 'l-dn', 'r-up', 'r-dn', 'l-l', 'l-r', 'r-l', 'r-r'].forEach((id, i) => { $(id).textContent = L[i]; });
   const T = [...L.slice(0, 2), ...L.slice(4, 6), ...L.slice(2, 4), ...L.slice(6, 8)]; if (drive && !dozer) T.splice(0, 4, 'Forward', 'Reverse', 'Turn left', 'Turn right');
   document.querySelectorAll('.tstick span').forEach((el, i) => { el.textContent = T[i]; });
-  $('t-mode').textContent = dozer ? 'Hold level' : 'Drive'; $('t-truck').hidden = !world.truck; $('t-swap').hidden = world.machines.length < 2;
+  $('t-mode').textContent = dozer ? 'Hold level' : 'Drive'; $('t-rip').hidden = !dozer; $('t-truck').hidden = !world.truck; $('t-swap').hidden = world.machines.length < 2;
   $('help').textContent = touch ? 'Drag the scene to look around and pinch to zoom. On the excavator, Drive turns the left stick into the tracks.' : HELP;
-  const more = [...(dozer ? [['Space', 'Hold blade level']] : [['Shift + WASD', 'Drive'], ['Space', 'Fine control']]), ['C', 'Camera'], ...(world.truck ? [['H', 'Send truck']] : []), ...(world.machines.length > 1 ? [['Tab', 'Switch machine']] : []), ['K', 'Hide keys']];
+  const more = [...(dozer ? [['Q / E', 'Ripper up / down'], ['Space', 'Hold blade level']] : [['Shift + WASD', 'Drive'], ['Space', 'Fine control']]), ['C', 'Camera'], ...(world.truck ? [['H', 'Send truck']] : []), ...(world.machines.length > 1 ? [['Tab', 'Switch machine']] : []), ['K', 'Hide keys']];
   $('more').replaceChildren(...more.flatMap(([a, b]) => [['b', a], ['span', b]].map(([t, x]) => { const e = document.createElement(t); e.textContent = x; return e; })));
   $('load-name').textContent = dozer ? 'On the blade' : 'Bucket';
 }
@@ -148,13 +150,13 @@ $('resume').onclick = () => show('play'); $('restart').onclick = $('end-again').
 $('end-go').onclick = () => { const i = JOBS.indexOf(world.job); begin(world.state === 'failed' ? i : Math.min(i + 1, JOBS.length - 1)); };
 
 function hud(inp) {
-  const { ex, job, truck } = world, tip = ex.tip(), rel = tip[1];
+  const { ex, job, truck } = world, tip = ex.tip(), ripping = ex.kind === 'dozer' && ex.ripDepth > 0.03, rel = ripping ? -ex.ripDepth : tip[1];
   $('job').textContent = job.name; $('goal').textContent = job.goal;
   $('time').textContent = clock(world.time); $('par').textContent = job.free ? `${world.moved.toFixed(1)} m³ moved` : `Par ${clock(job.par)}`;
   $('pbar').style.width = `${world.progress * 100}%`; $('prog').hidden = !!job.free;
   $('ptext').textContent = job.zones ? `${job.grade ? 'Level' : 'Dug'} ${Math.round(world.dig * 100)}% of ${Math.round(job.need * 100)}%${world.over > 0.02 ? `, ${Math.round(world.over * 100)}% too deep` : ''}` : `${Math.round(world.progress * 100)}%`;
   $('load').textContent = ex.load.toFixed(2); $('lbar').style.width = `${clamp(ex.load / (ex.kind === 'dozer' ? DOZ.cap : GEO.cap), 0, 1) * 100}%`;
-  const held = ex.kind === 'dozer' && ex.hold !== null; $('depth-name').textContent = ex.kind === 'dozer' ? (held ? 'Holding level' : 'Blade height') : 'Teeth height'; $('depth-name').classList.toggle('on', held); $('t-mode').classList.toggle('on', held || (drive && ex.kind !== 'dozer'));
+  const held = ex.kind === 'dozer' && ex.hold !== null; $('depth-name').textContent = ripping ? 'Ripper depth' : ex.kind === 'dozer' ? (held ? 'Holding level' : 'Blade height') : 'Teeth height'; $('depth-name').classList.toggle('on', held && !ripping); $('t-rip').classList.toggle('on', ex.kind === 'dozer' && (ex.ripTo ?? ex.rip) <= 0); $('t-mode').classList.toggle('on', held || (drive && ex.kind !== 'dozer'));
   $('depth').textContent = `${rel < 0 ? '−' : '+'}${Math.abs(rel).toFixed(2)}`; $('depth').className = rel < 0 ? 'below' : '';
   $('truck').hidden = !truck;
   if (truck) { $('tstate').textContent = { in: 'Truck arriving', wait: 'Truck ready', out: 'Truck leaving' }[truck.phase]; $('tbar').style.width = `${clamp(truck.load / TRUCK_CAP, 0, 1) * 100}%`; $('ttext').textContent = `${truck.load.toFixed(1)} / ${TRUCK_CAP} m³${job.trucks ? `   Sent ${world.sent || 0} of ${job.trucks}` : `   Sent ${world.sent || 0}`}`; }
@@ -178,11 +180,13 @@ function tick(dt) {
   if (live || screen === 'end') {
     ev = world.update(dt, inp, (x, y, z) => { if (Math.random() < 0.12) view.puff(x, y + 0.1, z, 0x9a7a58, 0.4, 0.35, 1.3, 0.22); });
     if (ev.dug && Math.random() < 0.25) { const t = world.ex.tip(); view.puff(t[0], world.t.height(t[0], t[2]) + 0.1, t[2], 0x8a6a4a, 0.35, 0.35, 1.1, 0.25); }
+    if (ev.rip && Math.random() < 0.3) { const p = world.bulldozer.point([-0.85, 0, 0.85][Math.random() * 3 | 0]); view.puff(p[0], world.t.height(p[0], p[2]) + 0.1, p[2], 0x8a6a4a, 0.35, 0.4, 1.2, 0.28); }
     view.shake = Math.max(view.shake, world.ex.effort * 0.5);
     if (ev.clank) { sound.clank(); view.shake = 1.6; }
     if (ev.find) { sound.win(); say(`You dug up something: ${ev.find.name}`, 6); if (!finds.includes(ev.find.kind)) { finds.push(ev.find.kind); store.set('finds', finds); } }
     if (ev.bump) say('Too close to the truck', 2);
     if (ev.crowd) say('Too close to the other machine', 2);
+    if (ev.stow) say('Lifting the ripper before backing up', 2);
     if ('hold' in ev) say(ev.hold ? 'Holding the blade level at this height' : 'Blade free: it follows the machine', 3);
     if (ev.arrive) say('Truck in position', 3);
     if (ev.depart) { sound.horn(); say('Truck loaded and away', 3); }

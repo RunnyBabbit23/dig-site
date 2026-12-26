@@ -24,6 +24,18 @@ if (id === 'basics') {
   run(40, { left: 1, right: 1, lift: -1 }); assert(w.ex.x < 26, 'stays on site'); assert(Math.abs(w.soil() - v) < 1e-2, 'conserved when buried');
   // Auto grade cuts flat.
   start('pad'); w.update(1 / 60, { ...idle(), hold: true }); assert(w.ex.hold !== null); run(5, { left: 1, right: 1, lift: -0.3 }); const h = w.ex.hold; run(3, { left: 1, right: 1 }); assert(Math.abs(w.ex.tip()[1] - h) < 0.05, 'auto grade holds height');
+  // Ripper: breaks the ground without moving it away, lifts itself to back up, and makes the next cut quicker.
+  const cut = (rip) => {
+    start('pond'); const d = w.ex, soil = w.soil(), solid = () => { let n = 0; for (let x = -5; x < 3; x += 0.2) for (let z = -0.8; z < 0.9; z += 0.2) n += w.t.solid(w.t.index(x, z), 0.2) * 0.04; return n; };
+    if (rip) {
+      const before = solid(); w.update(1 / 60, { ...idle(), ripper: true }); run(2); assert(d.ripDepth > 0.35, `ripper goes in: ${d.ripDepth}`);
+      drive(8, 0); assert(solid() < before * 0.2, `ground is broken: ${solid()} of ${before}`); assert(Math.abs(w.soil() - soil) < 1e-2, 'ripping conserves soil'); assert(Math.abs(w.t.height(-1, 0.4)) < 0.15, 'ripped ground stays put');
+      const x = d.x; run(3, { left: -1, right: -1 }); assert(d.rip > 0.5 && d.x < x - 1, 'lifts, then backs up'); w.ex.reset(-11, 0);
+    }
+    const t = w.time; drive(3, 0, 1, level(-0.2)); return w.time - t;
+  };
+  const solidT = cut(false), rippedT = cut(true); console.log('   cut', solidT.toFixed(1), 's solid,', rippedT.toFixed(1), 's ripped'); assert(rippedT < solidT * 0.8, 'ripped ground cuts faster');
+  start('pond'); run(1.5, { rip: -1 }); assert(w.ex.rip < 0, 'manual lower'); run(3, { rip: 1 }); assert(w.ex.ripDepth <= 0, 'manual raise');
   // Open Site: swapping machines, neither passes through the other or the truck.
   start('free'); assert(w.ex === w.excavator); w.swap(); assert(w.ex === w.bulldozer);
   face(Math.atan2(w.ex.z, -w.ex.x)); run(20, { left: 1, right: 1 }); assert(Math.hypot(w.ex.x, w.ex.z) > 5, 'keeps clear of the excavator');

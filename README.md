@@ -80,9 +80,13 @@ press Run. Run `npm run build` again after changing anything in `src/`.
 | `A` / `D` | Turn left / right |
 | `↑` / `↓` | Raise / lower the blade |
 | `←` / `→` | Tilt the blade |
+| `Q` / `E` | Raise / lower the ripper |
 | `Space` | Hold the blade level at its current height, or let it go |
 
 Take thin cuts. A deep cut or a big heap slows the machine and spins the tracks.
+In undug ground, leave the ripper down while you push: it breaks the ground behind
+you, and the blade goes through broken ground much faster on the next pass. The
+ripper lifts itself when you back up, so lower it again for each push.
 
 ### Either machine
 
@@ -108,6 +112,7 @@ that hasn't been tested on real hardware yet.
 | Left stick | Swing, and stick in / out | Drive and turn |
 | Right stick | Boom, and curl / dump | Raise, lower and tilt the blade |
 | Button above the left stick | Drive: the left stick works the tracks | Hold level: keeps the blade at one height |
+| Ripper button | | Lowers the ripper, or lifts it |
 
 Drag the scene to look around and pinch to zoom. Buttons on the right change the
 camera, send the truck and, on Open Site, switch machine. Small stick movements
