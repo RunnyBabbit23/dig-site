@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { World, JOBS, GEO, TRUCK_CAP } from '../src/sim.js';
+import { World, JOBS, GEO, TRUCK_CAP, WATER, S } from '../src/sim.js';
 import { Bot, idle } from './bot.mjs';
 const job = (id) => JOBS.find((j) => j.id === id);
 let n = 0; const test = (name, fn) => { const t = Date.now(); fn(); n++; console.log(`ok ${name} (${Date.now() - t} ms)`); };
@@ -49,5 +49,22 @@ test('Drain Trench can be completed', () => {
 });
 test('gas main strike fails the job', () => {
   w.start(job('gas')); bot.scoop(0, 8.6, 6, -0.8); assert.equal(w.state, 'failed');
+});
+test('wet mud below groundwater oozes flatter and conserves soil', () => {
+  const peak = (floor) => {
+    w.start(job('free'));
+    for (let z = -3; z <= 3; z += S) for (let x = 2; x <= 8; x += S) {
+      const k = w.t.index(x, z), d = w.t.h[k] - floor; if (d > 0) w.t.cut(k, d);
+    }
+    for (let i = 0; i < 80 && w.t.active; i++) w.t.slump();
+    const base = w.t.height(5, 0);
+    w.t.add(5, 0, 1.8, 0.35);
+    const before = w.soil();
+    for (let i = 0; i < 200 && w.t.active; i++) w.t.slump();
+    assert(Math.abs(w.soil() - before) < 1e-3, `mud drift ${w.soil() - before}`);
+    return w.t.height(5, 0) - base;
+  };
+  const dryH = peak(-1.0), wetH = peak(WATER - 0.55);
+  assert(wetH < dryH * 0.65, `wet mud (${wetH.toFixed(2)} m) should settle flatter than dry spoil (${dryH.toFixed(2)} m)`);
 });
 console.log(`${n} passed`);

@@ -1,6 +1,6 @@
 // On-screen joysticks and gestures for touch devices.
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const RADIUS = 58, DEAD = 0.13;
+const DEAD = 0.13;
 // A dead zone on each axis keeps a straight push straight; the curve gives fine control near the middle.
 const shape = (v) => { const a = Math.abs(v); return a < DEAD ? 0 : Math.sign(v) * ((a - DEAD) / (1 - DEAD)) ** 1.5; };
 const capture = (el, id) => { try { el.setPointerCapture(id); } catch { /* the finger has already lifted */ } };
@@ -8,11 +8,12 @@ const capture = (el, id) => { try { el.setPointerCapture(id); } catch { /* the f
 export class Stick {
   constructor(el) {
     this.el = el; this.knob = el.querySelector('i'); this.reset();
-    el.addEventListener('pointerdown', (e) => { e.preventDefault(); if (this.id !== null) return; this.id = e.pointerId; this.ox = e.clientX; this.oy = e.clientY; el.classList.add('held'); capture(el, e.pointerId); });
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); if (this.id !== null) return; this.id = e.pointerId; this.ox = e.clientX; this.oy = e.clientY; this.rad = Math.max(36, (el.clientWidth - this.knob.offsetWidth) / 2); el.classList.add('held'); capture(el, e.pointerId); });
     el.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.id) return;
-      let dx = (e.clientX - this.ox) / RADIUS, dy = (e.clientY - this.oy) / RADIUS; const d = Math.hypot(dx, dy); if (d > 1.15) { dx *= 1.15 / d; dy *= 1.15 / d; }
-      this.x = shape(clamp(dx, -1, 1)); this.y = shape(clamp(-dy, -1, 1)); this.knob.style.transform = `translate(${dx * 48}px,${dy * 48}px)`;
+      const r = this.rad || 58;
+      let dx = (e.clientX - this.ox) / r, dy = (e.clientY - this.oy) / r; const d = Math.hypot(dx, dy); if (d > 1.15) { dx *= 1.15 / d; dy *= 1.15 / d; }
+      this.x = shape(clamp(dx, -1, 1)); this.y = shape(clamp(-dy, -1, 1)); this.knob.style.transform = `translate(${dx * r * 0.83}px,${dy * r * 0.83}px)`;
     });
     for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(n, (e) => { if (e.pointerId === this.id) this.reset(); });
   }

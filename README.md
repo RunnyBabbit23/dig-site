@@ -1,13 +1,14 @@
 # Dig Site
 
-An excavator and bulldozer simulator for Mac and iPad. The ground is real: dig
-a hole and it stays dug, pile up dirt and it slumps.
+An excavator and bulldozer simulator for Mac, iPad and iPhone. The ground is real:
+dig a hole and it stays dug, pile up dirt and it slumps, cut below the water table
+and saturated mud oozes flat.
 
 **[Download Dig Site](https://github.com/RunnyBabbit23/dig-site/releases/latest)** for Apple
 silicon Macs with macOS 13 or later. Open the zip and move Dig Site to your
 Applications folder. It is signed and notarized by Apple.
 
-The iPad app has no download yet, but you can [build it yourself](#ipad).
+The iPad and iPhone app has no public download yet, but you can [build it yourself](#ipad-and-iphone).
 
 ![A yellow excavator scooping from a dirt pile beside a red dump truck](docs/screenshot.jpg)
 ![A yellow bulldozer pushing a landslide off a road](docs/bulldozer.jpg)
@@ -25,7 +26,7 @@ The iPad app has no download yet, but you can [build it yourself](#ipad).
 | Road Slide | Bulldozer | Push a landslide off the road |
 | Level Pad | Bulldozer | Cut the mounds, fill the dips, leave it flat |
 | Stock Pond | Bulldozer | Cut a pond with sloping ends |
-| Open Site | Both | No goals and endless trucks, with five things buried to find |
+| Open Site | Both | No goals and endless trucks, with five things buried to find and display by the office |
 
 Every job but Open Site is timed and scored out of three stars.
 
@@ -44,11 +45,10 @@ Line Tools (`xcode-select --install`).
 
 To keep it, drag `build/Dig Site.app` into Applications. The game runs offline.
 
-### iPad
+### iPad and iPhone
 
-You need an iPad with iPadOS 17 or later, [Node.js](https://nodejs.org), and
-Xcode signed in to an Apple account. Developer Mode has to be on: on the iPad,
-Settings → Privacy & Security.
+You need an iPad or iPhone with iOS / iPadOS 17 or later, [Node.js](https://nodejs.org), and
+Xcode signed in to an Apple account. Developer Mode has to be on: Settings → Privacy & Security.
 
     npm ci
     npm run build
@@ -105,7 +105,7 @@ or SAE, the backhoe pattern. In both, the bulldozer's `↑` lowers the blade and
 `↓` raises it. The game also reads standard controllers, though
 that hasn't been tested on real hardware yet.
 
-## iPad controls
+## Touch controls (iPad and iPhone)
 
 | Touch | Excavator | Bulldozer |
 | --- | --- | --- |

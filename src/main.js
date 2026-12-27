@@ -1,4 +1,4 @@
-import { World, JOBS, FINDS, TRUCK_CAP, GEO, DOZ, clamp } from './sim.js';
+import { World, JOBS, FINDS, TRUCK_CAP, GEO, DOZ, WATER, clamp } from './sim.js';
 import { View, TIMES } from './scene.js';
 import { Sound } from './audio.js';
 import { Stick, press, look } from './touch.js';
@@ -15,7 +15,7 @@ const PATTERNS = {
 const savedBest = (v) => Object.fromEntries(JOBS.filter((j) => v && typeof v === 'object' && Number.isFinite(v[j.id]?.time)).map((j) => [j.id, { stars: clamp(v[j.id].stars | 0, 0, 3), time: Math.max(0, v[j.id].time) }]));
 const savedFinds = (v) => FINDS.map(([kind]) => kind).filter((k) => Array.isArray(v) && v.includes(k));
 let pattern = store.get('pattern', 'easy'), best = savedBest(store.get('best', {})), screen = 'menu', note = '', noteT = 0, horn = false, hold = false, ripper = false, pick = 0, finds = savedFinds(store.get('finds', []));
-view.setTime(clamp(store.get('time', 1) | 0, 0, 2));
+view.setTime(clamp(store.get('time', 1) | 0, 0, 2)); view.setFinds(finds);
 const nextTime = () => { const i = (view.time + 1) % TIMES.length; view.setTime(i); store.set('time', i); say(TIMES[i].name, 1.5); refresh(); };
 if (!Object.hasOwn(PATTERNS, pattern)) pattern = 'easy';
 const HELP = $('help').textContent;
@@ -169,24 +169,38 @@ function hud(inp) {
 
 // ---------------------------------------------------------------- loop
 const meter = location.hash === '#fps'; let meterT = 0, meterN = 0; $('fps').hidden = !meter;  // index.html#fps shows the frame rate
-let last = performance.now(), slow = 0, frames = 0;
+let last = performance.now(), slow = 0, laggy = 0, smooth = 0, frames = 0, ceiling = view.maxRatio, dropped = false;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   tick(dt);
   if (meter) { meterT += dt; if (++meterN === 60) { $('fps').textContent = `${Math.round(60 / meterT)} fps at ${view.ratio.toFixed(2)}x`; meterT = meterN = 0; } }
-  // Drop resolution a step if the machine cannot keep up.
-  if (screen === 'play' && document.hasFocus()) { slow += dt; if (++frames === 120) { if (slow / 120 > 0.021 && view.ratio > 0.9) { view.ratio = Math.max(0.9, view.ratio - 0.25); view.resize(); } slow = frames = 0; } }
+  // Drop resolution on sustained GPU load (ignoring one-off OS hitches), and step back up once steady.
+  if (screen === 'play' && document.hasFocus()) {
+    slow += dt; if (dt > 0.021) laggy++;
+    if (++frames === 120) {
+      if (slow / 120 > 0.021 && laggy >= 30 && view.ratio > 0.9) {
+        if (dropped) ceiling = Math.max(0.9, view.ratio - 0.25);
+        view.ratio = Math.max(0.9, view.ratio - 0.25); dropped = true; smooth = 0; view.resize();
+      } else if (slow / 120 < 0.0176 && laggy < 6 && view.ratio < ceiling) {
+        if (++smooth >= 3) { view.ratio = Math.min(ceiling, view.ratio + 0.25); smooth = 0; view.resize(); }
+      } else smooth = 0;
+      slow = laggy = frames = 0;
+    }
+  }
 }
 function tick(dt) {
   const live = screen === 'play', inp = live && world.state !== 'failed' ? readInput() : IDLE; let ev = {};
   if (live || screen === 'end') {
-    ev = world.update(dt, inp, (x, y, z) => { if (Math.random() < 0.12) view.puff(x, y + 0.1, z, 0x9a7a58, 0.4, 0.35, 1.3, 0.22); });
-    if (ev.dug && Math.random() < 0.25) { const t = world.ex.tip(); view.puff(t[0], world.t.height(t[0], t[2]) + 0.1, t[2], 0x8a6a4a, 0.35, 0.35, 1.1, 0.25); }
+    ev = world.update(dt, inp, (x, y, z, hit) => {
+      if (hit === 'water') { ev.splash = true; if (Math.random() < 0.35) view.puff(x, y + 0.08, z, 0xc8d8dc, 0.32, 0.95, 0.75, 0.35); }
+      else if (Math.random() < 0.12) view.puff(x, y + 0.1, z, 0x9a7a58, 0.4, 0.35, 1.3, 0.22);
+    });
+    if (ev.dug && Math.random() < 0.25) { const t = world.ex.tip(); view.puff(t[0], Math.max(world.t.height(t[0], t[2]), WATER) + 0.1, t[2], ev.splash ? 0xbccfd4 : 0x8a6a4a, 0.35, ev.splash ? 0.85 : 0.35, ev.splash ? 0.8 : 1.1, ev.splash ? 0.34 : 0.25); }
     if (ev.rip && Math.random() < 0.3) { const p = world.bulldozer.point([-0.85, 0, 0.85][Math.random() * 3 | 0]); view.puff(p[0], world.t.height(p[0], p[2]) + 0.1, p[2], 0x8a6a4a, 0.35, 0.4, 1.2, 0.28); }
     view.shake = Math.max(view.shake, world.ex.effort * 0.5);
     if (ev.clank) { sound.clank(); view.shake = 1.6; }
-    if (ev.find) { sound.win(); say(`You dug up something: ${ev.find.name}`, 6); if (!finds.includes(ev.find.kind)) { finds.push(ev.find.kind); store.set('finds', finds); } }
+    if (ev.find) { sound.win(); if (!finds.includes(ev.find.kind)) { finds.push(ev.find.kind); store.set('finds', finds); view.setFinds(finds); } say(`You dug up something: ${ev.find.name} — on the office bench (${finds.length} of ${FINDS.length})`, 6); }
     if (ev.bump) say('Too close to the truck', 2);
     if (ev.crowd) say('Too close to the other machine', 2);
     if (ev.stow) say('Lifting the ripper before backing up', 2);

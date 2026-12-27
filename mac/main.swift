@@ -41,10 +41,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         window.makeFirstResponder(webView)
         guard let out = selfTest else { return }
-        // DIGSITE_JOB=road (or another job id) picks the job; bulldozer jobs get driven for a few seconds.
+        // DIGSITE_JOB=road (or another job id) picks the job; DIGSITE_CAM=1 checks cab view.
         let job = (ProcessInfo.processInfo.environment["DIGSITE_JOB"] ?? "load").filter { $0.isLetter }
+        let cam = max(0, min(3, Int(ProcessInfo.processInfo.environment["DIGSITE_CAM"] ?? "0") ?? 0))
         let js = """
-        const J = dig.JOBS.findIndex(j => j.id === "\(job)"); dig.begin(J); const push = (n, i) => { for (let k = 0; k < n; k++) dig.world.update(1/60, {left:0,right:0,lift:0,tilt:0,...i}); };
+        const J = dig.JOBS.findIndex(j => j.id === "\(job)"); dig.begin(J); if (\(cam)) dig.view.setMode(\(cam)); const push = (n, i) => { for (let k = 0; k < n; k++) dig.world.update(1/60, {left:0,right:0,lift:0,tilt:0,...i}); };
         if (dig.JOBS[J].machine === 'dozer') { push(90, {left:1,right:1}); push(38, {lift:-1}); push(1, {hold:true}); push(300, {left:1,right:1}); } else {
         for (let i = 0; i < 1300; i++) dig.world.update(1/60, {swing:0,boom:0,stick:0,bucket:0,left:0,right:0});
         for (let i = 0; i < 150; i++) dig.world.update(1/60, {swing:0,boom:-1,stick:i<70?1:-1,bucket:i>100?-1:0,left:0,right:0}); }

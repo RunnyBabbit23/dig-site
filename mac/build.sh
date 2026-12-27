@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 APP="build/Dig Site.app"; SET=build/AppIcon.iconset
 npm run --silent build
-rm -rf build; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$SET"
+rm -rf "$APP" "$SET"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$SET"
 cp dist/index.html "$APP/Contents/Resources/"; cp mac/Info.plist "$APP/Contents/"; cp node_modules/three/LICENSE "$APP/Contents/Resources/three-LICENSE.txt"
 swiftc -O -target arm64-apple-macosx13.0 mac/main.swift -o "$APP/Contents/MacOS/DigSite"
 for s in 16 32 128 256 512; do

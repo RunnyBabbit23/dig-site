@@ -1,4 +1,4 @@
-// Dig Site for iPad: a full-screen web view around the bundled offline game.
+// Dig Site for iPad and iPhone: a full-screen web view around the bundled offline game.
 import SwiftUI
 import WebKit
 

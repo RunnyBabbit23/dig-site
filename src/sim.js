@@ -90,7 +90,8 @@ export class Terrain {
       this.touch(k);
     }
   }
-  // Angle-of-repose relaxation. Spoil settles near 33 degrees; undug ground holds near-vertical walls.
+  // Angle-of-repose relaxation. Spoil settles near 33 degrees; undug ground holds near-vertical walls;
+  // below the water table, saturated mud oozes flatter and wet banks slough in.
   slump() {
     const r = this.active;
     if (!r) return;
@@ -103,10 +104,11 @@ export class Terrain {
       for (let n = 0; n < 4; n++) {
         let a = k, b = k + nb[n];
         if (h[a] < h[b]) { const t = a; a = b; b = t; }
-        const diff = h[a] - h[b], soft = 0.65 * ds[n], hard = 8 * ds[n];
+        const wet = clamp((WATER + 0.55 - h[b]) / 0.5, 0, 1);
+        const diff = h[a] - h[b], soft = (0.65 - 0.5 * wet) * ds[n], hard = (8 - 6.85 * wet) * ds[n];
         let mv = 0;
-        if (diff > hard) mv = (diff - hard) * 0.25;
-        if (loose[a] > 0.004 && diff > soft + 0.004) mv = Math.max(mv, Math.min((diff - soft) * 0.22, loose[a]));
+        if (diff > hard) mv = (diff - hard) * (0.25 + 0.1 * wet);
+        if (loose[a] > 0.004 && diff > soft + 0.004) mv = Math.max(mv, Math.min((diff - soft) * (0.22 + 0.12 * wet), loose[a]));
         if (mv > 0.0008) {
           h[a] -= mv; this.peel(a, mv);
           h[b] += mv; loose[b] += mv; this.worn[a] = this.worn[b] = 1;
@@ -593,9 +595,10 @@ export class Clods {
       p[o + 4] -= 9.81 * dt;
       p[o] += p[o + 3] * dt; p[o + 1] += p[o + 4] * dt; p[o + 2] += p[o + 5] * dt;
       let hit = false;
+      const gy = terrain.height(p[o], p[o + 2]);
       if (truck && truck.overBed(p[o], p[o + 1], p[o + 2])) { truck.add(p[o], p[o + 2], p[o + 6]); hit = 'truck'; }
-      else if (p[o + 1] <= terrain.height(p[o], p[o + 2])) { terrain.add(p[o], p[o + 2], p[o + 6]); hit = 'ground'; }
-      if (hit) { onLand && onLand(p[o], p[o + 1], p[o + 2], hit); this.n--; p.copyWithin(o, this.n * 7, this.n * 7 + 7); }
+      else if (p[o + 1] <= gy) { terrain.add(p[o], p[o + 2], p[o + 6]); hit = gy < WATER ? 'water' : 'ground'; }
+      if (hit) { onLand && onLand(p[o], hit === 'water' ? WATER : p[o + 1], p[o + 2], hit); this.n--; p.copyWithin(o, this.n * 7, this.n * 7 + 7); }
     }
   }
   volume() { return this.n * CLOD + this.acc; }
@@ -687,7 +690,7 @@ export class World {
     if (this.started && this.state === 'play') this.time += dt;
     for (const m of this.machines) {
       const e = m.step(dt, m === this.ex ? inp : PARKED, truck, this.machines.find((o) => o !== m));
-      if (e.dug) ev.dug = (ev.dug || 0) + e.dug;
+      if (e.dug) { ev.dug = (ev.dug || 0) + e.dug; if (m.tip()[1] < WATER + 0.08) ev.splash = true; }
       if (e.took) this.moved += e.took;
       if (e.rip) ev.rip = (ev.rip || 0) + e.rip;
       for (const k of ['clank', 'bump', 'crowd', 'stow']) if (e[k]) ev[k] = true;

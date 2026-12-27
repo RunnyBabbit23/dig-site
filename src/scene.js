@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { N, S, HALF, baseHeight, ROAD_Z, RAIL_Z, WATER, GEO, DOZ, RIP, ripX, BED, clamp } from './sim.js';
+import { N, S, HALF, baseHeight, ROAD_Z, RAIL_Z, WATER, FINDS, GEO, DOZ, RIP, ripX, BED, clamp } from './sim.js';
 import { makeNoise, partMaterial, rnd, U, TIMES, Sky, Post } from './look.js';
 export { TIMES };
 
@@ -323,7 +323,7 @@ class Digger {
 class Dozer {
   constructor(scene) {
     this.root = new THREE.Group(); this.root.matrixAutoUpdate = false; scene.add(this.root);
-    this.house = this.root; this.eye = [-0.4, 2.84, 0]; this.pipe = [0.2, 2.75, 0.46];
+    this.house = this.root; this.eye = [-0.58, 2.76, 0]; this.pipe = [0.2, 2.75, 0.46];
     const mat = partMaterial(0.8), clean = partMaterial(0.35), R = 0.035, k = new Kit(R);
     // belly, track frames, rollers and sprockets
     k.box(-1.75, 1.75, 0.45, 1.0, -0.68, 0.68, DARK);
@@ -347,12 +347,23 @@ class Dozer {
     for (const s of [-1, 1]) for (const [x, w] of [[x0, 0.1], [-0.86, 0.05], [x1 - 0.08, 0.08]]) k.box(x, x + w, y0 + 0.25, y1, s * z - (s > 0 ? 0.07 : 0), s * z + (s > 0 ? 0 : 0.07), BLACK, 0.01);
     for (const s of [-1, 1]) k.box(x1 + 0.12, x1 + 0.2, y1 - 0.02, y1 + 0.1, s * 0.55 - 0.09, s * 0.55 + 0.09, BLACK, 0.02).box(x1 + 0.195, x1 + 0.21, y1, y1 + 0.08, s * 0.55 - 0.07, s * 0.55 + 0.07, LAMP, 0).box(x0 - 0.13, x0 - 0.1, 1.5, 1.6, s * 0.5 - 0.1, s * 0.5 + 0.1, TAIL, 0)
       .hose([[-0.7, 1.32, s * 1.28], [-0.7, 1.9, s * 1.3], [-0.3, 1.95, s * 1.3], [0.1, 1.9, s * 1.28], [0.12, 1.32, s * 1.26]], 0.018, PAINT);
-    k.cyl(0.07, 0.14, 'y', [0xff7a00, 0.2, 0, 5], -1.2, y1 + 0.22, 0.4, 14).box(-0.32, -0.16, 1.62, 1.98, -0.5, 0.5, BLACK, 0.03);
+    k.cyl(0.07, 0.14, 'y', [0xff7a00, 0.2, 0, 5], -1.2, y1 + 0.22, 0.4, 14).box(-0.34, -0.13, 1.62, 2.14, -0.5, 0.5, BLACK, 0.03);
+    for (const [sz, w0] of [[-0.26, 0.07], [0.2, 0.07]]) k.box(-0.28, -0.12, 2.1, 2.2, sz - w0, sz + w0, BLACK, 0.02);
+    k.hose([[-0.15, 2.38, 0.62], [-0.15, 2.38, 0.47]], 0.015, DARK).geo(new RoundedBoxGeometry(0.036, 0.154, 0.22, 2, 0.016), BLACK, -0.15, 2.38, 0.425, 0, -0.34, 0);
     // tank at the back, with the brackets the ripper hangs from
     k.box(-2.0, -1.5, 1.0, 1.95, -0.72, 0.72, PAINT, 0.08).box(-1.95, -1.6, 0.6, 1.0, -0.6, 0.6, DARK, 0.03);
     for (const s of [-1, 1]) for (const z of [0.3, 0.52]) k.plate([[-1.9, 0.66], [-2.03, 0.72], [-2.03, 0.88], [-1.98, 1.5], [-2.06, 1.56], [-2.06, 1.68], [-1.9, 1.7]], s * z - 0.02, s * z + 0.02, DARK, 0.005);
     for (const s of [-1, 1]) k.cyl(0.05, 0.3, 'z', STEEL, RIP.px, RIP.py, s * 0.41, 14).cyl(0.04, 0.3, 'z', STEEL, -2.03, 1.61, s * 0.41, 14);
     k.mesh(this.root, clean); this.pads = shoes(DTRK.n, 0.075); this.root.add(this.pads);
+    this.scr = document.createElement('canvas'); this.scr.width = 256; this.scr.height = 176; this.scrT = new THREE.CanvasTexture(this.scr); this.scrT.colorSpace = THREE.SRGBColorSpace;
+    const sm = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.138), new THREE.MeshBasicMaterial({ map: this.scrT })); sm.position.set(-0.168, 2.38, 0.418); sm.rotation.y = -Math.PI / 2 - 0.34; this.root.add(sm); this.scrN = 0;
+    this.sticks = [-0.26, 0.2].map((sz, i) => {
+      const g = new THREE.Group(); g.position.set(-0.18, 2.18, sz); this.root.add(g);
+      const sk = new Kit(0.018).cyl(0.04, 0.05, 'y', RUBBER, 0, 0.025, 0, 12, 0.018).cyl(0.011, 0.17, 'y', STEEL, 0, 0.09, 0, 8);
+      if (i) sk.box(-0.022, 0.022, 0.14, 0.24, -0.02, 0.02, BLACK).cyl(0.008, 0.012, 'y', [0x8fd46a, 0.4, 0, 1], 0, 0.245, 0, 8);
+      else sk.cyl(0.017, 0.1, 'z', BLACK, 0, 0.19, 0, 10);
+      sk.mesh(g, clean); return g;
+    });
     for (const s of [-1, 1]) { const l = label('LC 6', 0.6, 0.24, '#1b1e20'); l.position.set(-1.18, 1.55, s * 1.306); if (s < 0) l.rotation.y = Math.PI; this.root.add(l); }
     const seat = this.seat = new THREE.Group(); seat.position.set(-1.2, 0, 0.9); this.root.add(seat); operator(seat, clean);
     this.glass = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 - 0.1, y1 - y0 - 0.32, z * 2 - 0.05), new THREE.MeshStandardMaterial({ color: 0x31424a, roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.3, depthWrite: false, envMapIntensity: 2.2 }));
@@ -383,7 +394,22 @@ class Dozer {
     this.links = [-1, 1].map((s) => { const link = beam(); link.scale.set(1, 0.6, 0.9); return { z: s * 0.41, link, a: unit(0.06, PAINT), b: unit(0.032, CHROME) }; }); this.q = new THREE.Object3D();
   }
   line(m, p, q, z, len) { m.position.set(p[0], p[1], z); m.rotation.z = Math.atan2(q[1] - p[1], q[0] - p[0]); m.scale.x = len || Math.hypot(q[0] - p[0], q[1] - p[1]); }
-  update(d) {
+  // Live grade-control display in the dozer cab: blade/ripper height, heap load, cross-slope bar and hold-level lamp
+  monitor(d) {
+    const g = this.scr.getContext('2d'), rip = d.ripDepth > 0.03, h = rip ? -d.ripDepth : d.tip()[1], held = d.hold !== null, roll = d.r[1] + d.tilt;
+    g.fillStyle = '#0b1a1e'; g.fillRect(0, 0, 256, 176);
+    g.fillStyle = '#13282e'; g.fillRect(112, 14, 132, 108);
+    g.strokeStyle = '#355860'; g.lineWidth = 2; g.beginPath(); g.moveTo(120, 68); g.lineTo(236, 68); g.moveTo(178, 26); g.lineTo(178, 110); g.stroke();
+    g.save(); g.translate(178, 68 - clamp(h, -1, 1) * 18); g.rotate(clamp(roll, -0.45, 0.45));
+    g.strokeStyle = held ? '#8fd46a' : '#ffb02e'; g.lineWidth = 8; g.lineCap = 'round'; g.beginPath(); g.moveTo(-46, 0); g.lineTo(46, 0); g.stroke(); g.restore();
+    g.fillStyle = held ? '#8fd46a' : (d.ripTo ?? d.rip) <= 0 ? '#ffb02e' : '#213a42'; g.fillRect(112, 132, 132, 30);
+    g.fillStyle = held || (d.ripTo ?? d.rip) <= 0 ? '#0c1810' : '#9fc4c8'; g.font = '700 15px "Avenir Next",sans-serif'; g.textAlign = 'center';
+    g.fillText(held ? `HOLD ${d.hold >= 0 ? '+' : '−'}${Math.abs(d.hold).toFixed(2)} m` : (d.ripTo ?? d.rip) <= 0 ? 'RIPPER DOWN' : 'FREE GRADE', 178, 152); g.textAlign = 'left';
+    g.fillStyle = '#9fc4c8'; g.font = '600 15px "Avenir Next",sans-serif'; g.fillText(rip ? 'RIP m' : 'BLADE m', 10, 24); g.fillText('LOAD m³', 10, 104);
+    g.fillStyle = '#fff'; g.font = '700 32px "Avenir Next",sans-serif'; g.fillText(`${h < 0 ? '−' : '+'}${Math.abs(h).toFixed(2)}`, 10, 58); g.fillText(d.load.toFixed(2), 10, 138);
+    this.scrT.needsUpdate = true;
+  }
+  update(d, inp = REST) {
     this.root.matrix.makeBasis(V(...d.f), V(...d.u), V(...d.r)).setPosition(d.x, d.y, d.z);
     this.blade.position.set(DOZ.bx, d.lift, 0); this.blade.rotation.x = -d.tilt;
     for (const { s, arm, a, b } of this.arms) {
@@ -396,6 +422,8 @@ class Dozer {
       const pin = [X - RIP.toe, d.rip + RIP.shank], from = [-2.03, 1.61], to = [pin[0] - 0.07, pin[1] + 0.31];
       this.line(link, [RIP.px, RIP.py], pin, z); this.line(a, from, to, z, 0.42); this.line(b, from, to, z);
     }
+    if (this.scrN++ % 8 === 0) this.monitor(d);
+    this.sticks[0].rotation.set(inp.lx * 0.28, 0, -inp.ly * 0.28); this.sticks[1].rotation.set(inp.rx * 0.28, 0, -inp.ry * 0.28);
     belts(this.pads, DTRK, d, this.q); this.root.updateMatrixWorld(true);
   }
 }
@@ -539,6 +567,9 @@ function scenery(scene, groundMat) {
   k.box(ox - 4, ox + 4, 0.5, 3.2, oz - 1.5, oz + 1.5, [0xd8d4c8, 0.5, 0.1]).box(ox - 4.1, ox + 4.1, 3.2, 3.35, oz - 1.6, oz + 1.6, DARK); for (let x = -3.9; x < 4; x += 0.26) k.box(ox + x, ox + x + 0.1, 0.5, 3.2, oz + 1.48, oz + 1.53, [0xe2dfd4, 0.5, 0.1]);
   for (const x of [-2, 2.5]) k.box(ox + x - 0.85, ox + x + 0.85, 1.6, 2.7, oz + 1.5, oz + 1.57, DARK).box(ox + x - 0.75, ox + x + 0.75, 1.7, 2.6, oz + 1.55, oz + 1.58, WINDOW);
   k.box(ox - 0.2, ox + 0.8, 0.6, 2.7, oz + 1.5, oz + 1.58, RED).box(ox - 0.4, ox + 1, 0, 0.3, oz + 1.5, oz + 2.4, STEEL); for (let x = -3.6; x < 4; x += 2.4) k.box(ox + x, ox + x + 0.4, 0, 0.5, oz - 1.2, oz + 1.2, 0x77716a);
+  // Trophy bench beside the office steps: unearthed Open Site finds sit here permanently.
+  k.box(-13.9, -11.1, 0.76, 0.84, -15.25, -14.45, 0x9c7648).box(-13.8, -11.2, 0.32, 0.38, -14.9, -14.8, 0x7a5b36);
+  for (const bx of [-13.75, -11.25]) for (const bz of [-15.18, -14.52]) k.box(bx - 0.05, bx + 0.05, 0, 0.76, bz - 0.05, bz + 0.05, 0x7a5b36);
   for (let i = 0; i < 3; i++) { const y = 0.45 + (i === 2 ? 0.8 : 0), z = -17 + (i === 2 ? 0.5 : i * 0.95); k.geo(new THREE.CylinderGeometry(0.45, 0.45, 6, 28, 1, true), [0x9a978f, 0.9, 0], 9, y, z, 0, 0, Math.PI / 2).cyl(0.38, 6.02, 'x', [0x15161a, 1, 0], 9, y, z, 24); }
   for (let i = 0; i < 5; i++) k.box(14, 17, 0.1 + i * 0.13, 0.2 + i * 0.13, -18, -16.4, 0xa8814f); // timber
   for (let x = -28; x <= 28; x += 3.5) { k.box(x - 0.07, x + 0.07, -0.2, 1.35, 28.4, 28.54, 0x6b5a48); if (x < 28) for (const y of [0.5, 1.0]) k.box(x, x + 3.5, y, y + 0.13, 28.34, 28.4, 0x7b6852); }
@@ -596,7 +627,7 @@ export class View {
   constructor(canvas) {
     const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false;
-    this.ratio = Math.min(devicePixelRatio || 1, 1.5);
+    this.maxRatio = this.ratio = Math.min(devicePixelRatio || 1, 1.5);
     makeNoise(); const s = this.scene = new THREE.Scene(); this.sky = new Sky(r, s); this.post = new Post(r);
     const sun = this.sun = new THREE.DirectionalLight(0xffffff, 3); sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 5, far: 120 }); sun.shadow.normalBias = 0.045; sun.shadow.bias = -0.0003; sun.shadow.radius = 1.6; s.add(sun, sun.target);
@@ -616,6 +647,9 @@ export class View {
     // track prints
     this.prints = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.07, 0.56).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x140c07, roughness: 1, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }), 1200); this.prints.frustumCulled = false; this.prints.receiveShadow = true; s.add(this.prints); this.pd = []; this.pn = 0; this.chk = 0;
     this.job = new THREE.Group(); s.add(this.job); this.found = [];
+    this.trophies = FINDS.map(([kind], i) => {
+      const m = findMesh(kind); m.position.set(-13.55 + i * 0.52, 0.84, -14.85); m.rotation.y = 0.25 - i * 0.12; m.visible = false; s.add(m); return [kind, m];
+    });
     const mark = (g, op, dt) => { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: op, depthTest: dt, depthWrite: false })); m.renderOrder = 6; s.add(m); return m; };
     this.ring = mark(new THREE.RingGeometry(0.42, 0.47, 40).rotateX(-Math.PI / 2), 0.7, false); this.drop = mark(new THREE.BoxGeometry(0.018, 1, 0.018), 0.4, true);
     this.mode = 0; this.yaw = -0.62; this.pitch = 0.36; this.zoom = 14; this.follow = 0; this.look = V(3, 1, 0); this.o = new THREE.Object3D(); this.t = 0; this.shake = 0;
@@ -634,9 +668,10 @@ export class View {
     this.digger.spots.forEach((l, i) => { const p = at[i]; l.position.set(p[0], p[1], p[2]); l.target.position.set(p[3], p[4], p[5]); (dozer ? m.root : i ? m.boom : m.house).add(l, l.target); });
     for (const o of [this.digger, this.dozer]) o.seat.visible = o === m;
   }
+  setFinds(list) { for (const [k, m] of this.trophies) m.visible = list.includes(k); }
   setJob(world) {
     this.setMachine(world.ex); this.digger.root.visible = world.machines.includes(world.excavator); this.dozer.root.visible = world.machines.includes(world.bulldozer);
-    this.job.traverse((o) => o.geometry && o.geometry.dispose()); this.job.clear(); this.puffs.list.length = 0; this.gas = null; this.follow = 0; this.pd.length = 0; this.pn = 0; this.prints.count = 0;
+    this.job.traverse((o) => o.geometry && o.geometry.dispose()); this.job.clear(); this.puffs.list.length = 0; this.gas = null; this.pd.length = 0; this.pn = 0; this.prints.count = 0;
     const k = new Kit(), { zones, pipe } = world.job, H = (x, z) => baseHeight(x, z);
     for (const z of zones || []) {
       const c = [[z.x0, z.z0], [z.x1, z.z0], [z.x1, z.z1], [z.x0, z.z1]].map(([x, y]) => [x + Math.sign(x - (z.x0 + z.x1) / 2) * 0.35, y + Math.sign(y - (z.z0 + z.z1) / 2) * 0.35]);
@@ -664,7 +699,7 @@ export class View {
   }
   render(world, inp, dt) {
     const { ex, t, truck, clods } = world, o = this.o; this.t += dt; U.uT.value = this.t; this.r.info.reset();
-    this.ground.cam = this.cam.position; this.ground.update(t); for (const m of world.machines) m === world.excavator ? this.digger.update(m, m === ex ? inp : REST) : this.dozer.update(m); this.hauler.update(truck); this.stamp(ex, t);
+    this.ground.cam = this.cam.position; this.ground.update(t); for (const m of world.machines) (m === world.excavator ? this.digger : this.dozer).update(m, m === ex ? inp : REST); this.hauler.update(truck); this.stamp(ex, t);
     this.train.position.x += 11 * dt; if (this.train.position.x > 480) this.train.position.x = -800;
     for (let i = 0; i < clods.n; i++) { const p = clods.p, q = i * 7; o.position.set(p[q], p[q + 1], p[q + 2]); o.rotation.set(i, i * 2 + this.t * 3, 0); o.scale.setScalar(0.35 + (i * 37 % 10) / 9); o.updateMatrix(); this.clods.setMatrixAt(i, o.matrix); }
     this.clods.count = clods.n; this.clods.instanceMatrix.needsUpdate = true;
@@ -690,7 +725,8 @@ export class View {
       const m = this.model.house.matrixWorld, eye = V(...this.model.eye), a = this.yaw - (this.model === this.digger ? 0.05 : 0), d = V(Math.cos(a) * Math.cos(this.pitch), -Math.sin(this.pitch), -Math.sin(a) * Math.cos(this.pitch));
       cam.position.copy(eye).applyMatrix4(m); this.look.copy(eye.add(d.multiplyScalar(8))).applyMatrix4(m);
     } else {
-      this.follow += (face - this.follow) * (1 - Math.exp(-dt * 2.2));
+      const df = Math.atan2(Math.sin(face - this.follow), Math.cos(face - this.follow));
+      this.follow += df * (1 - Math.exp(-dt * 2.2));
       const base = this.mode === 2 ? 0 : this.mode === 3 ? face : this.follow, a = base + this.yaw, reach = this.mode === 2 ? 2 : 3.8;
       const want = V(ex.x + Math.cos(face) * reach, ex.y + (this.mode === 3 ? 0.6 : 1.3), ex.z - Math.sin(face) * reach); this.look.lerp(want, dt ? 1 - Math.exp(-dt * 6) : 1);
       cam.position.set(this.look.x - Math.cos(a) * Math.cos(this.pitch) * this.zoom, this.look.y + Math.sin(this.pitch) * this.zoom, this.look.z + Math.sin(a) * Math.cos(this.pitch) * this.zoom);

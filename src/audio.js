@@ -11,7 +11,7 @@ export class Sound {
     const low = C.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 230; const eg = C.createGain(); eg.gain.value = 0; low.connect(eg).connect(this.out);
     this.eng = { g: eg.gain, cut: low.frequency, a: tone('sawtooth', 42, low), b: tone('square', 63, low), c: tone('sawtooth', 21, low) };
     const hg = C.createGain(); hg.gain.value = 0; hg.connect(this.out); this.hyd = { g: hg.gain, a: tone('triangle', 420, hg), b: tone('sine', 847, hg) };
-    this.dig = noise('bandpass', 420, 0.8); this.pour = noise('bandpass', 1300, 0.5); this.gas = noise('highpass', 2500, 0.4);
+    this.dig = noise('bandpass', 420, 0.8); this.pour = noise('bandpass', 1300, 0.5); this.gas = noise('highpass', 2500, 0.4); this.slosh = noise('bandpass', 680, 1.4);
     this.beepAt = 0;
   }
   toggle() { this.on = !this.on; if (this.ctx) this.out.gain.value = this.on ? 0.5 : 0; return this.on; }
@@ -31,7 +31,9 @@ export class Sound {
     const rev = low * (1 + flow * 0.22 - ex.effort * 0.13), q = quiet ? 0 : 1;
     to(this.eng.a, 42 * rev); to(this.eng.b, 63.4 * rev); to(this.eng.c, 21 * rev); to(this.eng.cut, 210 + 260 * flow + 200 * ex.effort); to(this.eng.g, q * (0.3 + 0.16 * ex.effort));
     to(this.hyd.g, q * flow * 0.028); to(this.hyd.a, 380 + 260 * flow - 120 * ex.effort); to(this.hyd.b, 770 + 500 * flow - 200 * ex.effort);
-    to(this.dig.g, q * (ev.dug || ev.rip ? 0.35 : 0), 0.05); to(this.dig.f, ev.rip ? 250 : 420); // the ripper growls lower to(this.pour.g, q * (ev.pour ? 0.2 : 0), 0.08); to(this.gas.g, q * (world.state === 'failed' ? 0.4 : 0));
+    to(this.dig.g, q * (ev.dug || ev.rip ? 0.35 : 0), 0.05); to(this.dig.f, ev.rip ? 250 : 420); // the ripper growls lower
+    to(this.pour.g, q * (ev.pour ? 0.2 : 0), 0.08); to(this.gas.g, q * (world.state === 'failed' ? 0.4 : 0));
+    to(this.slosh.g, q * (ev.splash ? 0.28 : 0), 0.06); to(this.slosh.f, ev.splash ? 520 + Math.random() * 340 : 680, 0.04);
     if (!quiet && v.left + v.right < -0.3 && t > this.beepAt) { this.beepAt = t + 0.9; this.note('square', 1180, 1180, 0.4, 0.05); }
   }
 }
